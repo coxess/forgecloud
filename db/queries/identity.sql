@@ -6,6 +6,10 @@ SELECT count(*) FROM users;
 -- name: GetUserByEmail :one
 SELECT * FROM users WHERE lower(email) = lower(@email::text);
 
+-- name: UpdatePasswordHash :exec
+-- Used to raise hashing parameters at the next successful login.
+UPDATE users SET password_hash = @password_hash, updated_at = now() WHERE id = @id;
+
 -- name: InsertUser :one
 INSERT INTO users (id, email, display_name, password_hash, instance_role)
 VALUES (@id, @email, @display_name, @password_hash, @instance_role)

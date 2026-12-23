@@ -296,3 +296,18 @@ func (q *Queries) TouchSession(ctx context.Context, arg TouchSessionParams) erro
 	_, err := q.db.Exec(ctx, touchSession, arg.Now, arg.ID)
 	return err
 }
+
+const updatePasswordHash = `-- name: UpdatePasswordHash :exec
+UPDATE users SET password_hash = $1, updated_at = now() WHERE id = $2
+`
+
+type UpdatePasswordHashParams struct {
+	PasswordHash string
+	ID           uuid.UUID
+}
+
+// Used to raise hashing parameters at the next successful login.
+func (q *Queries) UpdatePasswordHash(ctx context.Context, arg UpdatePasswordHashParams) error {
+	_, err := q.db.Exec(ctx, updatePasswordHash, arg.PasswordHash, arg.ID)
+	return err
+}
