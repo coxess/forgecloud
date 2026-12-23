@@ -1,0 +1,42 @@
+# Run with https://taskfile.dev. Every task is a thin wrapper, so CI and hosts
+# without Task can run the same commands directly.
+version: '3'
+
+vars:
+  VERSION:
+    sh: git describe --tags --always --dirty
+
+tasks:
+  tools:
+    desc: Download pinned code generators
+    cmds:
+      - sh scripts/tools.sh
+
+  gen:
+    desc: Regenerate protobuf, OpenAPI, SQL and dashboard types
+    cmds:
+      - sh scripts/gen.sh
+
+  check:
+    desc: Formatting, vet, tests and dashboard type check
+    cmds:
+      - test -z "$(gofmt -l cmd internal)"
+      - go vet ./...
+      - go test ./...
+      - cd web && bun run typecheck
+
+  test:integration:
+    desc: Tests that need PostgreSQL
+    requires:
+      vars: [FORGECLOUD_TEST_DATABASE_URL]
+    env:
+      FORGECLOUD_TEST_DATABASE_URL: '{{.FORGECLOUD_TEST_DATABASE_URL}}'
+    cmds:
+      - go test -count=1 ./...
+
+  build:
+    desc: Static server and agent binaries in bin/
+    env:
+      CGO_ENABLED: '0'
+    cmds:
+      - go build -trimpath -ldflags "-s -w -X github.com/coxess/forgecloud/internal/shared/version.Version={{.VERSION}}" -o bin/ ./cmd/...
