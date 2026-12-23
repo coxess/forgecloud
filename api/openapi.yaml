@@ -1,0 +1,559 @@
+openapi: 3.0.3
+info:
+  title: ForgeCloud API
+  version: 0.1.0
+  description: |
+    HTTP contract of the Control Plane. Conventions are defined in
+    docs/04-api/api-overview.md. This file covers Phase 0 and 1 endpoints and
+    grows with each phase.
+servers:
+  - url: /api/v1
+security:
+  - sessionCookie: []
+tags:
+  - name: auth
+  - name: servers
+  - name: overview
+
+paths:
+  /auth/bootstrap:
+    post:
+      tags: [auth]
+      operationId: bootstrap
+      summary: Create the first administrator
+      security: []
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: '#/components/schemas/BootstrapRequest'
+      responses:
+        '201':
+          description: Administrator created and signed in
+          headers:
+            Set-Cookie:
+              schema:
+                type: string
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/SessionResponse'
+        default:
+          $ref: '#/components/responses/Problem'
+
+  /auth/login:
+    post:
+      tags: [auth]
+      operationId: login
+      security: []
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: '#/components/schemas/LoginRequest'
+      responses:
+        '200':
+          description: Signed in
+          headers:
+            Set-Cookie:
+              schema:
+                type: string
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/SessionResponse'
+        default:
+          $ref: '#/components/responses/Problem'
+
+  /auth/logout:
+    post:
+      tags: [auth]
+      operationId: logout
+      responses:
+        '204':
+          description: Session ended
+        default:
+          $ref: '#/components/responses/Problem'
+
+  /auth/me:
+    get:
+      tags: [auth]
+      operationId: getMe
+      responses:
+        '200':
+          description: Current user
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/SessionResponse'
+        default:
+          $ref: '#/components/responses/Problem'
+
+  /servers:
+    get:
+      tags: [servers]
+      operationId: listServers
+      parameters:
+        - $ref: '#/components/parameters/Limit'
+        - $ref: '#/components/parameters/Cursor'
+      responses:
+        '200':
+          description: Servers visible to the caller
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ServerList'
+        default:
+          $ref: '#/components/responses/Problem'
+    post:
+      tags: [servers]
+      operationId: createServer
+      summary: Register a server and get an install command
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: '#/components/schemas/CreateServerRequest'
+      responses:
+        '201':
+          description: Server registered. The token is shown only here.
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/CreateServerResponse'
+        default:
+          $ref: '#/components/responses/Problem'
+
+  /servers/{serverId}:
+    parameters:
+      - $ref: '#/components/parameters/ServerId'
+    get:
+      tags: [servers]
+      operationId: getServer
+      responses:
+        '200':
+          description: Server details with latest metrics
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/Server'
+        default:
+          $ref: '#/components/responses/Problem'
+    patch:
+      tags: [servers]
+      operationId: updateServer
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: '#/components/schemas/UpdateServerRequest'
+      responses:
+        '200':
+          description: Updated server
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/Server'
+        default:
+          $ref: '#/components/responses/Problem'
+    delete:
+      tags: [servers]
+      operationId: deleteServer
+      responses:
+        '204':
+          description: Server removed
+        default:
+          $ref: '#/components/responses/Problem'
+
+  /servers/{serverId}/enrollment-tokens:
+    parameters:
+      - $ref: '#/components/parameters/ServerId'
+    post:
+      tags: [servers]
+      operationId: createEnrollmentToken
+      summary: Issue a new install command and invalidate unused tokens
+      responses:
+        '201':
+          description: New enrolment
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/Enrollment'
+        default:
+          $ref: '#/components/responses/Problem'
+
+  /servers/{serverId}/revoke:
+    parameters:
+      - $ref: '#/components/parameters/ServerId'
+    post:
+      tags: [servers]
+      operationId: revokeServer
+      summary: Reject the agent identity immediately
+      responses:
+        '200':
+          description: Revoked server
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/Server'
+        default:
+          $ref: '#/components/responses/Problem'
+
+  /servers/{serverId}/metrics:
+    parameters:
+      - $ref: '#/components/parameters/ServerId'
+    get:
+      tags: [servers]
+      operationId: getServerMetrics
+      parameters:
+        - name: from
+          in: query
+          description: Defaults to one hour ago
+          schema:
+            type: string
+            format: date-time
+        - name: to
+          in: query
+          description: Defaults to now
+          schema:
+            type: string
+            format: date-time
+        - name: step
+          in: query
+          description: Bucket size in seconds. Values are averaged per bucket.
+          schema:
+            type: integer
+            minimum: 60
+            maximum: 86400
+            default: 60
+      responses:
+        '200':
+          description: Samples, oldest first
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ServerMetricList'
+        default:
+          $ref: '#/components/responses/Problem'
+
+  /overview:
+    get:
+      tags: [overview]
+      operationId: getOverview
+      responses:
+        '200':
+          description: Counts the caller is allowed to see
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/Overview'
+        default:
+          $ref: '#/components/responses/Problem'
+
+components:
+  securitySchemes:
+    sessionCookie:
+      type: apiKey
+      in: cookie
+      name: __Host-fc_session
+
+  parameters:
+    ServerId:
+      name: serverId
+      in: path
+      required: true
+      schema:
+        type: string
+        format: uuid
+    Limit:
+      name: limit
+      in: query
+      schema:
+        type: integer
+        minimum: 1
+        maximum: 100
+        default: 50
+    Cursor:
+      name: cursor
+      in: query
+      schema:
+        type: string
+
+  responses:
+    Problem:
+      description: Error in RFC 9457 form
+      content:
+        application/problem+json:
+          schema:
+            $ref: '#/components/schemas/Problem'
+
+  schemas:
+    Problem:
+      type: object
+      required: [type, title, status, code]
+      properties:
+        type:
+          type: string
+          example: about:blank
+        title:
+          type: string
+        status:
+          type: integer
+        code:
+          type: string
+          example: validation_failed
+        detail:
+          type: string
+        request_id:
+          type: string
+        errors:
+          type: array
+          items:
+            $ref: '#/components/schemas/FieldError'
+
+    FieldError:
+      type: object
+      required: [field, code, message]
+      properties:
+        field:
+          type: string
+        code:
+          type: string
+        message:
+          type: string
+
+    InstanceRole:
+      type: string
+      enum: [admin, member]
+
+    User:
+      type: object
+      required: [id, email, display_name, instance_role]
+      properties:
+        id:
+          type: string
+          format: uuid
+        email:
+          type: string
+        display_name:
+          type: string
+        instance_role:
+          $ref: '#/components/schemas/InstanceRole'
+
+    SessionResponse:
+      type: object
+      required: [user]
+      properties:
+        user:
+          $ref: '#/components/schemas/User'
+
+    BootstrapRequest:
+      type: object
+      additionalProperties: false
+      required: [token, email, display_name, password]
+      properties:
+        token:
+          type: string
+          maxLength: 128
+        email:
+          type: string
+          maxLength: 254
+        display_name:
+          type: string
+          minLength: 1
+          maxLength: 100
+        password:
+          type: string
+          minLength: 12
+          maxLength: 128
+
+    LoginRequest:
+      type: object
+      additionalProperties: false
+      required: [email, password]
+      properties:
+        email:
+          type: string
+          maxLength: 254
+        password:
+          type: string
+          maxLength: 128
+
+    ServerStatus:
+      type: string
+      enum: [pending, online, offline, revoked]
+
+    ServerMetrics:
+      type: object
+      required:
+        - sampled_at
+        - cpu_percent
+        - memory_used_bytes
+        - memory_total_bytes
+        - disk_used_bytes
+        - disk_total_bytes
+      properties:
+        sampled_at:
+          type: string
+          format: date-time
+        cpu_percent:
+          type: number
+          format: double
+        memory_used_bytes:
+          type: integer
+          format: int64
+        memory_total_bytes:
+          type: integer
+          format: int64
+        disk_used_bytes:
+          type: integer
+          format: int64
+        disk_total_bytes:
+          type: integer
+          format: int64
+
+    Server:
+      type: object
+      required:
+        - id
+        - name
+        - status
+        - public_ipv4
+        - public_ipv6
+        - agent_version
+        - agent_outdated
+        - last_seen_at
+        - metrics
+        - routes_in_sync
+        - created_at
+      properties:
+        id:
+          type: string
+          format: uuid
+        name:
+          type: string
+        status:
+          $ref: '#/components/schemas/ServerStatus'
+        public_ipv4:
+          type: string
+          nullable: true
+        public_ipv6:
+          type: string
+          nullable: true
+        agent_version:
+          type: string
+          nullable: true
+        agent_outdated:
+          type: boolean
+        last_seen_at:
+          type: string
+          format: date-time
+          nullable: true
+        metrics:
+          allOf:
+            - $ref: '#/components/schemas/ServerMetrics'
+          nullable: true
+        routes_in_sync:
+          type: boolean
+        created_at:
+          type: string
+          format: date-time
+
+    ServerList:
+      type: object
+      required: [items, next_cursor]
+      properties:
+        items:
+          type: array
+          items:
+            $ref: '#/components/schemas/Server'
+        next_cursor:
+          type: string
+          nullable: true
+
+    CreateServerRequest:
+      type: object
+      additionalProperties: false
+      required: [name]
+      description: At least one public address is required.
+      properties:
+        name:
+          type: string
+          minLength: 1
+          maxLength: 63
+        public_ipv4:
+          type: string
+          nullable: true
+        public_ipv6:
+          type: string
+          nullable: true
+
+    UpdateServerRequest:
+      type: object
+      additionalProperties: false
+      properties:
+        name:
+          type: string
+          minLength: 1
+          maxLength: 63
+        public_ipv4:
+          type: string
+          nullable: true
+        public_ipv6:
+          type: string
+          nullable: true
+
+    Enrollment:
+      type: object
+      required: [command, token, expires_at]
+      properties:
+        command:
+          type: string
+          description: Install command without the token
+        token:
+          type: string
+          description: Shown once
+        expires_at:
+          type: string
+          format: date-time
+
+    CreateServerResponse:
+      type: object
+      required: [server, enrollment]
+      properties:
+        server:
+          $ref: '#/components/schemas/Server'
+        enrollment:
+          $ref: '#/components/schemas/Enrollment'
+
+    ServerMetricList:
+      type: object
+      required: [items]
+      properties:
+        items:
+          type: array
+          items:
+            $ref: '#/components/schemas/ServerMetrics'
+
+    Overview:
+      type: object
+      required: [servers]
+      properties:
+        servers:
+          type: object
+          required: [total, online, offline, pending, revoked]
+          properties:
+            total:
+              type: integer
+            online:
+              type: integer
+            offline:
+              type: integer
+            pending:
+              type: integer
+            revoked:
+              type: integer

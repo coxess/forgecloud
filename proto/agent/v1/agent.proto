@@ -1,0 +1,352 @@
+// Contract between forgecloud-server and forgecloud-agent.
+// Behaviour is specified in docs/02-architecture/agent-protocol.md.
+syntax = "proto3";
+
+package forgecloud.agent.v1;
+
+import "google/protobuf/timestamp.proto";
+
+option go_package = "github.com/coxess/forgecloud/internal/gen/agentv1;agentv1";
+
+// EnrollmentService is the only service reachable without a client certificate.
+service EnrollmentService {
+  rpc Enroll(EnrollRequest) returns (EnrollResponse);
+}
+
+// AgentService requires a valid client certificate on every method.
+service AgentService {
+  rpc Connect(stream AgentMessage) returns (stream ControlMessage);
+  rpc UploadLogs(stream LogBatch) returns (stream LogAck);
+  rpc RenewCertificate(RenewRequest) returns (RenewResponse);
+}
+
+message EnrollRequest {
+  // One-time token, "fce_" followed by 43 characters.
+  string token = 1;
+  // PKCS#10 request. Any identity requested in it is ignored.
+  bytes csr_der = 2;
+  AgentInfo agent = 3;
+}
+
+message EnrollResponse {
+  string server_id = 1;
+  bytes certificate_der = 2;
+  // Trust bundle. More than one entry only during CA rotation.
+  repeated bytes ca_bundle_der = 3;
+  google.protobuf.Timestamp not_after = 4;
+}
+
+message RenewRequest {
+  bytes csr_der = 1;
+}
+
+message RenewResponse {
+  bytes certificate_der = 1;
+  repeated bytes ca_bundle_der = 2;
+  google.protobuf.Timestamp not_after = 3;
+}
+
+message AgentInfo {
+  string agent_version = 1;
+  uint32 protocol_major = 2;
+  uint32 protocol_minor = 3;
+  string hostname = 4;
+  string os = 5;
+  string arch = 6;
+  string kernel = 7;
+  string docker_version = 8;
+  uint32 cpu_count = 9;
+}
+
+message AgentMessage {
+  oneof body {
+    Hello hello = 1;
+    Heartbeat heartbeat = 2;
+    JobAccepted job_accepted = 3;
+    JobRejected job_rejected = 4;
+    JobProgress job_progress = 5;
+    JobResult job_result = 6;
+    RoutesApplied routes_applied = 7;
+  }
+}
+
+message ControlMessage {
+  oneof body {
+    Welcome welcome = 1;
+    JobOffer job_offer = 2;
+    CancelJob cancel_job = 3;
+    ResultAck result_ack = 4;
+    RouteSnapshot route_snapshot = 5;
+    StartLogTail start_log_tail = 6;
+    StopLogTail stop_log_tail = 7;
+    Reconnect reconnect = 8;
+  }
+}
+
+// Hello is the first message on every stream.
+message Hello {
+  AgentInfo info = 1;
+  // Journal inventory: unfinished jobs and finished jobs not yet acknowledged.
+  repeated JobState jobs = 2;
+  uint64 applied_route_generation = 3;
+  repeated ContainerState containers = 4;
+}
+
+message JobState {
+  string job_id = 1;
+  // JOB_OUTCOME_UNSPECIFIED while the job is still running.
+  JobOutcome outcome = 2;
+}
+
+message Welcome {
+  uint32 protocol_minor = 1;
+  google.protobuf.Timestamp server_time = 2;
+}
+
+// Heartbeat is sent every 15 seconds.
+message Heartbeat {
+  google.protobuf.Timestamp sampled_at = 1;
+  HostMetrics host = 2;
+  bool docker_available = 3;
+  repeated ContainerState containers = 4;
+}
+
+message HostMetrics {
+  double cpu_percent = 1;
+  uint64 memory_used_bytes = 2;
+  uint64 memory_total_bytes = 3;
+  uint64 disk_used_bytes = 4;
+  uint64 disk_total_bytes = 5;
+}
+
+enum ApplicationStatus {
+  APPLICATION_STATUS_UNSPECIFIED = 0;
+  APPLICATION_STATUS_RUNNING = 1;
+  APPLICATION_STATUS_UNHEALTHY = 2;
+  APPLICATION_STATUS_CRASHED = 3;
+  APPLICATION_STATUS_STOPPED = 4;
+}
+
+message ContainerState {
+  string application_id = 1;
+  string deployment_id = 2;
+  ApplicationStatus status = 3;
+  double cpu_percent = 4;
+  uint64 memory_used_bytes = 5;
+}
+
+message JobOffer {
+  string job_id = 1;
+  string server_id = 2;
+  google.protobuf.Timestamp not_after = 3;
+  // The closed set of operations. Nothing here carries a command, a host path
+  // or a Docker option.
+  oneof spec {
+    DeploySpec deploy = 10;
+    StartSpec start = 11;
+    StopSpec stop = 12;
+    RestartSpec restart = 13;
+    RemoveApplicationSpec remove_application = 14;
+    RemoveVolumeSpec remove_volume = 15;
+  }
+}
+
+enum DeploymentType {
+  DEPLOYMENT_TYPE_UNSPECIFIED = 0;
+  DEPLOYMENT_TYPE_BUILD = 1;
+  DEPLOYMENT_TYPE_REDEPLOY = 2;
+  DEPLOYMENT_TYPE_ROLLBACK = 3;
+}
+
+message DeploySpec {
+  string deployment_id = 1;
+  string application_id = 2;
+  string project_id = 3;
+  // Network alias inside the project network.
+  string application_slug = 4;
+  DeploymentType type = 5;
+  // Set for DEPLOYMENT_TYPE_BUILD.
+  GitSource source = 6;
+  // Set for REDEPLOY and ROLLBACK.
+  string image_id = 7;
+  RuntimeSpec runtime = 8;
+}
+
+message GitSource {
+  string url = 1;
+  string branch = 2;
+  string username = 3;
+  // Secret. Never journaled or logged.
+  string token = 4;
+  string context_dir = 5;
+  string dockerfile_path = 6;
+}
+
+message RuntimeSpec {
+  uint32 container_port = 1;
+  // Empty means a TCP check.
+  string health_path = 2;
+  uint32 health_timeout_seconds = 3;
+  uint32 memory_mb = 4;
+  uint32 cpu_millis = 5;
+  repeated EnvVar env = 6;
+  repeated VolumeMount volumes = 7;
+}
+
+message EnvVar {
+  string key = 1;
+  // Secret. Never journaled or logged.
+  string value = 2;
+  bool available_at_build = 3;
+}
+
+message VolumeMount {
+  string volume_id = 1;
+  string mount_path = 2;
+}
+
+message StartSpec {
+  string application_id = 1;
+}
+
+message StopSpec {
+  string application_id = 1;
+}
+
+message RestartSpec {
+  string application_id = 1;
+}
+
+message RemoveApplicationSpec {
+  string application_id = 1;
+  bool delete_volumes = 2;
+  repeated string volume_ids = 3;
+}
+
+message RemoveVolumeSpec {
+  string application_id = 1;
+  string volume_id = 2;
+}
+
+message JobAccepted {
+  string job_id = 1;
+}
+
+message JobRejected {
+  string job_id = 1;
+  // For example "unsupported_job", "policy_violation", "expired".
+  string code = 2;
+  string message = 3;
+}
+
+enum DeploymentPhase {
+  DEPLOYMENT_PHASE_UNSPECIFIED = 0;
+  DEPLOYMENT_PHASE_PREPARING = 1;
+  DEPLOYMENT_PHASE_BUILDING = 2;
+  DEPLOYMENT_PHASE_STARTING = 3;
+  DEPLOYMENT_PHASE_VERIFYING = 4;
+  DEPLOYMENT_PHASE_ROUTING = 5;
+}
+
+message JobProgress {
+  string job_id = 1;
+  DeploymentPhase phase = 2;
+  string commit_sha = 3;
+}
+
+enum JobOutcome {
+  JOB_OUTCOME_UNSPECIFIED = 0;
+  JOB_OUTCOME_SUCCEEDED = 1;
+  JOB_OUTCOME_FAILED = 2;
+  JOB_OUTCOME_CANCELLED = 3;
+}
+
+message JobResult {
+  string job_id = 1;
+  JobOutcome outcome = 2;
+  string error_code = 3;
+  string error_message = 4;
+  string commit_sha = 5;
+  string image_id = 6;
+  repeated string warnings = 7;
+}
+
+message CancelJob {
+  string job_id = 1;
+}
+
+message ResultAck {
+  string job_id = 1;
+}
+
+// RouteSnapshot is the complete desired routing for one server.
+message RouteSnapshot {
+  uint64 generation = 1;
+  string acme_email = 2;
+  repeated Route routes = 3;
+}
+
+message Route {
+  string hostname = 1;
+  string application_id = 2;
+  uint32 port = 3;
+}
+
+message RoutesApplied {
+  uint64 generation = 1;
+  string error = 2;
+  repeated CertificateState certificates = 3;
+}
+
+message CertificateState {
+  string hostname = 1;
+  bool valid = 2;
+  google.protobuf.Timestamp not_after = 3;
+  string error = 4;
+}
+
+message StartLogTail {
+  string tail_id = 1;
+  string application_id = 2;
+  uint32 tail_lines = 3;
+}
+
+message StopLogTail {
+  string tail_id = 1;
+}
+
+// Reconnect announces a planned server shutdown.
+message Reconnect {}
+
+enum LogStream {
+  LOG_STREAM_UNSPECIFIED = 0;
+  LOG_STREAM_SYSTEM = 1;
+  LOG_STREAM_STDOUT = 2;
+  LOG_STREAM_STDERR = 3;
+}
+
+message LogBatch {
+  oneof source {
+    string job_id = 1;
+    string tail_id = 2;
+  }
+  // Sequence number of lines[0].
+  uint64 first_seq = 3;
+  repeated LogLine lines = 4;
+}
+
+message LogLine {
+  LogStream stream = 1;
+  string phase = 2;
+  google.protobuf.Timestamp logged_at = 3;
+  string content = 4;
+}
+
+message LogAck {
+  oneof source {
+    string job_id = 1;
+    string tail_id = 2;
+  }
+  // Highest sequence number stored.
+  uint64 seq = 3;
+}

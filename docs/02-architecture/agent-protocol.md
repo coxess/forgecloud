@@ -69,6 +69,18 @@ Messages are limited to 4 MiB. Port 7443 also serves `Enroll`, so TLS verifies a
 - Revoking a server closes its stream at once and rejects its certificate on the next attempt.
 - An unknown major version is refused with a clear error. Unknown fields are ignored. An unknown job type is rejected as `unsupported_job`.
 
+## Status codes
+
+Both sides depend on these gRPC codes.
+
+| Situation | Code | Agent behaviour |
+|---|---|---|
+| Certificate missing, unknown or revoked, or server revoked | `Unauthenticated` | Stop reconnecting and report that it must be enrolled again |
+| Enrolment token unknown, used or expired | `PermissionDenied` | Enrolment fails |
+| Unsupported protocol major version | `FailedPrecondition` | Retry at the maximum backoff |
+| Stream replaced by a newer one | `Aborted` | Reconnect with backoff |
+| Control Plane cannot reach its database, or is shutting down | `Unavailable` | Reconnect with backoff |
+
 ## Job states
 
 ```mermaid
