@@ -65,7 +65,8 @@ Messages are limited to 4 MiB. Port 7443 also serves `Enroll`, so TLS verifies a
 
 - One stream per server. A newer valid stream replaces the older one.
 - Keepalive pings every 30 s with a 10 s timeout. The server's enforcement policy must allow that rate.
-- Reconnect with full-jitter exponential backoff from 1 s to 60 s, reset after 2 minutes of stable connection.
+- Reconnect with full-jitter exponential backoff from 1 s to 15 s, reset after 2 minutes of stable connection. With 60 s, [spike S-4](../10-spikes/S-4-grpc-reconnect.md) took up to 90 s to recover from a lost NAT mapping.
+- NAT and firewall idle timeouts between a server and the Control Plane should be 30 s or more, well above the 15 s heartbeat.
 - Revoking a server closes its stream at once and rejects its certificate on the next attempt.
 - An unknown major version is refused with a clear error. Unknown fields are ignored. An unknown job type is rejected as `unsupported_job`.
 

@@ -83,6 +83,8 @@ A Control Plane restart after an outage also showed servers as offline: 5 of 10 
 
 ## Proposed tuning
 
+Items 1 and 3 have since been applied to the code and the agent protocol.
+
 1. Set `BackoffMax` to **15 s** in `DefaultTimings` (`internal/agent/connection/client.go`), and update the [agent protocol](../02-architecture/agent-protocol.md), which says 60 s. The cost is more dial attempts during an outage: on average one per agent every 7.5 s at the ceiling. That load has not been tested with many agents.
 2. For more margin than 5 s, shorten the client keepalive. The gateway rejects pings more frequent than every 20 s, so both sides would need to change. Not measured.
 3. Document that NAT or firewall idle timeouts must be longer than the 15 s heartbeat, with some margin for scheduling delays, for example 30 s or more.

@@ -68,7 +68,7 @@ type Timings struct {
 	KeepaliveTime    time.Duration // 30 s
 	KeepaliveTimeout time.Duration // 10 s
 	BackoffMin       time.Duration // 1 s
-	BackoffMax       time.Duration // 60 s
+	BackoffMax       time.Duration // 15 s
 	StableAfter      time.Duration // 2 min, after which backoff starts again
 	Handshake        time.Duration // 20 s, from dialling to Welcome
 	RenewCheck       time.Duration // 1 h
@@ -82,7 +82,7 @@ func DefaultTimings() Timings {
 		KeepaliveTime:    30 * time.Second,
 		KeepaliveTimeout: 10 * time.Second,
 		BackoffMin:       time.Second,
-		BackoffMax:       time.Minute,
+		BackoffMax:       15 * time.Second,
 		StableAfter:      2 * time.Minute,
 		Handshake:        20 * time.Second,
 		RenewCheck:       time.Hour,
