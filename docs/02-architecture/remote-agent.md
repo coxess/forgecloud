@@ -64,7 +64,7 @@ Handlers are Go functions selected by a typed message. There is no handler that 
 
 The agent never resumes a half-finished job. On start it examines each unfinished entry:
 
-- If `state.json` shows the job's deployment as active, the switch had already happened. The agent finishes cleaning up and reports success.
+- If the job's container is on the ingress network, the switch had already happened. The agent finishes cleaning up and reports success. Docker, not `state.json`, is authoritative here.
 - Otherwise it removes that job's containers and workspace, restarts the previous container if the job had stopped it, and reports `agent_interrupted`.
 
 ## Logs

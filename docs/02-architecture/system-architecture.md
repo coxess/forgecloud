@@ -52,7 +52,6 @@ sequenceDiagram
   participant D as PostgreSQL
   participant A as Agent
   participant B as Build containers
-  participant C as Caddy
   U->>S: POST /applications/{id}/deployments
   S->>D: Insert deployment, job and audit record in one transaction
   S-->>U: 202 with deployment
@@ -67,9 +66,8 @@ sequenceDiagram
   loop until healthy or timed out
     A->>A: Probe container
   end
-  A->>C: Load complete route configuration
-  C-->>A: Accepted
-  A->>A: Record active deployment, then drain and remove old container
+  A->>A: Give the new container the upstream alias
+  A->>A: Record active deployment, then stop and remove old container
   A-->>S: JobResult succeeded
   S->>D: Finish job and set active deployment in one transaction
   S-->>U: Status event over WebSocket

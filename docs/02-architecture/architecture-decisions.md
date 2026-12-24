@@ -85,3 +85,15 @@ River was considered as a PostgreSQL queue library. It runs worker functions in-
 **Decision.** Random session tokens in a cookie, stored hashed in PostgreSQL. No JWT.
 
 **Why.** Sessions can be revoked immediately. There is one API server, so stateless verification brings no benefit.
+
+## ADR-011: Deployments do not reload Caddy
+
+**Status.** Proposed, from [spike S-3](../10-spikes/S-3-caddy-reload.md). It must be checked on a host with Docker before Phase 2 relies on it.
+
+**Decision.** Caddy routes each application to a stable network alias on the project's ingress network, with upstream keep-alive off. A deployment switches traffic by giving the verified new container that alias and then stopping the old one. Caddy is loaded only when domains or ports change. This replaces the earlier switch step, which loaded a new configuration for every deployment.
+
+**Why.** A load fails some requests every time, closes WebSockets and can leave a busy HTTP/2 connection on the old configuration with no time limit, answering 502 once the old container is gone.
+
+**Alternatives.** A longer drain or a `grace_period` does not close the stuck connection. Turning off HTTP/2 costs every visitor performance and still cuts connections. A DNS server inside the agent would make running applications depend on the agent.
+
+**Cost.** During the handover both versions can receive requests. Each proxied request opens a new upstream connection. Each project needs a second network. Domain changes still carry the reload weaknesses, though the names they route to stay valid.

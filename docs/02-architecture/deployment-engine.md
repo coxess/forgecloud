@@ -40,9 +40,9 @@ stateDiagram-v2
   cancelled --> [*]
 ```
 
-Loading the new route configuration is the commit point. Cancellation is refused from `routing` onwards. A cleanup problem after the switch is a warning, not a failure.
+Connecting the new container to the ingress network is the commit point. Cancellation is refused from `routing` onwards. A cleanup problem after the switch is a warning, not a failure.
 
-An application with no domain skips the Caddy load but still passes through `routing`, where the agent records it as active.
+Every application takes this step, with or without a domain. No Caddy load is involved ([ADR-011](architecture-decisions.md#adr-011-deployments-do-not-reload-caddy)).
 
 ## Rollout strategies
 
@@ -55,7 +55,7 @@ The strategy follows from whether the application has volumes. It is not a setti
 | On failure | Remove new. Old was never touched | Remove new, start old again |
 | Reason | Safe overlap | Two processes writing one volume can corrupt data |
 
-Draining waits 10 s after the switch, then sends `SIGTERM` and allows 30 s before `SIGKILL`. Start-first temporarily needs memory for two containers.
+**Switching** connects the verified container to the project's ingress network with the alias `fc-up-<application_id>`. From then on both versions can receive requests. After 2 s the agent sends the old one `SIGTERM`, allows 30 s, then `SIGKILL`. Applications should finish requests in progress on `SIGTERM`, because one that exits at once drops them. Start-first temporarily needs memory for two containers.
 
 ## Container specification
 
@@ -66,7 +66,7 @@ The agent builds the specification itself. The Control Plane supplies only the v
 | Name | `fc-<application_id>-<deployment_id>` |
 | Image | By ID |
 | Labels | `forgecloud.managed`, `project_id`, `application_id`, `deployment_id` under the `forgecloud.` prefix |
-| Network | Project network only. No published ports |
+| Network | Project network, then also the ingress network once verified. No published ports |
 | Environment | Input. ForgeCloud also sets `PORT` to the application's port |
 | Memory, CPU | Input, default 512 MiB and 1 CPU, no swap beyond the memory limit |
 | Processes | 512 |

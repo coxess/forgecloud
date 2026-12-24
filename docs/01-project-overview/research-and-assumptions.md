@@ -55,7 +55,7 @@ Checked on 2026-12-23 against package registries and official documentation. Rec
 
 ## Phase 0 spikes
 
-These are unproven. Each needs a recorded result before dependent work starts.
+Each needs a recorded result before dependent work starts. S-1 and S-2 need a Linux host with Docker.
 
 | ID | Question | Pass condition | Fallback |
 |---|---|---|---|
@@ -63,6 +63,8 @@ These are unproven. Each needs a recorded result before dependent work starts.
 | S-2 | Do the egress rules block private and metadata addresses for fetch and build? | Probe container reaches a public Git host and none of the denied ranges, including the host itself | Require provider firewall rules and document the reduced protection |
 | S-3 | Does a Caddy reload keep in-flight requests during a switch? | No failed requests under steady load | Lengthen the drain period |
 | S-4 | Does the gRPC stream recover from drops, half-open connections and idle NAT? | Reconnects within 60 s in every case | Tune keepalive |
+
+Results so far: S-1 and S-2 have not been run. S-3 [failed as designed](../10-spikes/S-3-caddy-reload.md), and its fallback would not have helped, so [ADR-011](../02-architecture/architecture-decisions.md#adr-011-deployments-do-not-reload-caddy) proposes another design.
 
 ## Questions for the project owner
 

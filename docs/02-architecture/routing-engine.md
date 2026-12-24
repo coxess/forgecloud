@@ -7,20 +7,25 @@ Each managed server runs one Caddy container, managed by the agent. It publishes
 ```mermaid
 flowchart LR
   net[Internet] --> caddy[Caddy]
-  subgraph pa[Project A network]
+  subgraph ia[Project A ingress network]
     a1[web]
     a2[api]
   end
-  subgraph pb[Project B network]
+  subgraph ib[Project B ingress network]
     b1[site]
   end
   caddy --> a1
   caddy --> a2
   caddy --> b1
-  a1 <--> a2
+  a1 <-->|Project A network| a2
 ```
 
-Each project has one bridge network per server. Applications in a project reach each other through the alias `<application slug>:<port>`. Different projects have no shared network. Caddy joins every project network that has an application, and reaches containers by their unique names through Docker's DNS, so an address change after a restart does no harm.
+Each project has two bridge networks per server:
+
+- The **project network** carries traffic between the project's applications, which reach each other as `<application slug>:<port>`.
+- The **ingress network** carries traffic from Caddy. Only Caddy and verified application containers join it.
+
+Different projects have no shared network. Caddy joins every ingress network. There each application has the alias `fc-up-<application_id>`, which is the only upstream name Caddy's configuration uses.
 
 The agent allocates `/26` subnets from a configurable pool, `10.213.0.0/16` by default, and skips any overlapping an existing route. Relying on Docker's default pools would limit a server to a small number of networks.
 
@@ -38,20 +43,27 @@ A change to a domain increments the server's `routes_generation`. The Control Pl
 }
 ```
 
-A route names an application, not a container. The agent finds the active container in its own state, so deployments can switch traffic without the Control Plane. The agent ignores a generation older than the one it has.
+A route names an application, not a container. Because Caddy dials the application's alias, a deployment changes no Caddy configuration ([ADR-011](architecture-decisions.md#adr-011-deployments-do-not-reload-caddy)). The agent ignores a generation older than the one it has.
 
 ## Applying configuration
 
-1. Render complete Caddy JSON from the snapshot and local active deployments.
+1. Render complete Caddy JSON from the snapshot alone.
 2. Include the Unix socket admin address and persistent storage in every payload. Omitting the admin setting would return the admin API to its default TCP address.
 3. Send it to `POST /load` over the Unix socket. Caddy keeps the previous configuration if the new one fails.
 4. Persist the generation and report `RoutesApplied`.
+
+Every route also sets two things that [spike S-3](../10-spikes/S-3-caddy-reload.md) showed to matter:
+
+- Upstream keep-alive is off, so no pooled connection outlives the container it reached.
+- `stream_close_delay` is 5 minutes, so a load does not close every WebSocket at once.
+
+A load can still fail requests in flight and leave a busy HTTP/2 connection on the previous route table. This is why only domain and port changes cause one.
 
 All loads go through one goroutine in the agent, so they cannot race. Caddy runs with `--resume`, so it restores its last configuration after a reboot even if the agent is down. The agent loads the configuration again whenever it or Caddy starts.
 
 Hostnames are inserted as JSON values by typed Go structures. Users cannot supply Caddy configuration.
 
-Requests for an application with no running container get 503. Unknown hostnames get no certificate and no route.
+An error route turns an unreachable upstream into 503, which covers an application with no running container. Unknown hostnames get no certificate and no route.
 
 ## Adding a domain
 
