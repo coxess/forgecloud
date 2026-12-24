@@ -1,0 +1,23 @@
+[Unit]
+Description=ForgeCloud agent
+After=network-online.target docker.service
+Wants=network-online.target docker.service
+
+[Service]
+Type=exec
+ExecStart=/usr/local/bin/forgecloud-agent run
+Restart=always
+RestartSec=5
+# 78: the Control Plane refuses this server's identity. Restarting cannot help
+# until the server is enrolled again.
+RestartPreventExitStatus=78
+UMask=0077
+NoNewPrivileges=true
+ProtectSystem=strict
+StateDirectory=forgecloud-agent
+StateDirectoryMode=0700
+ProtectHome=true
+PrivateTmp=true
+
+[Install]
+WantedBy=multi-user.target
