@@ -161,6 +161,11 @@ func (s *Service) Heartbeat(ctx context.Context, serverID uuid.UUID, sample tele
 	return nil
 }
 
+// Alive keeps a server online when a heartbeat carries no resource use.
+func (s *Service) Alive(ctx context.Context, serverID uuid.UUID) error {
+	return agentError("record heartbeat", s.store.Heartbeat(ctx, serverID, s.now()))
+}
+
 // RoutesApplied records the outcome of a route snapshot on the server.
 func (s *Service) RoutesApplied(ctx context.Context, serverID uuid.UUID, generation int64, problem string) error {
 	return agentError("record applied routes", s.store.RoutesApplied(ctx, serverID, generation, clean(problem, 1000)))
