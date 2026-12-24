@@ -1,0 +1,47 @@
+{
+  "name": "forgecloud-web",
+  "version": "0.1.0",
+  "private": true,
+  "type": "module",
+  "packageManager": "bun@1.4.5",
+  "engines": {
+    "node": ">=22"
+  },
+  "scripts": {
+    "dev": "next dev",
+    "build": "next build",
+    "start": "node scripts/start.mjs",
+    "typecheck": "next typegen && tsc --noEmit",
+    "lint": "eslint .",
+    "test": "bun test src",
+    "mock": "bun mock/server.ts",
+    "smoke": "bun mock/smoke.ts",
+    "gen:api": "openapi-typescript ../api/openapi.yaml -o src/lib/api/schema.gen.ts",
+    "gen:api:check": "openapi-typescript ../api/openapi.yaml -o src/lib/api/schema.gen.ts --check"
+  },
+  "dependencies": {
+    "@tanstack/react-query": "5.108.9",
+    "class-variance-authority": "0.7.1",
+    "cn": "0.5.2",
+    "lucide-react": "1.96.0",
+    "next": "16.5.3",
+    "openapi-fetch": "0.17.0",
+    "radix-ui": "1.9.1",
+    "react": "19.3.1",
+    "react-dom": "19.3.1"
+  },
+  "devDependencies": {
+    "@tailwindcss/postcss": "4.3.5",
+    "@types/bun": "1.4.5",
+    "@types/node": "22.20.8",
+    "@types/react": "19.3.4",
+    "@types/react-dom": "19.3.0",
+    "@typescript/native": "npm:typescript@7.1.2",
+    "eslint": "9.39.5",
+    "eslint-config-next": "16.5.3",
+    "openapi-typescript": "7.13.0",
+    "tailwindcss": "4.3.5",
+    "tw-animate-css": "1.5.0",
+    "typescript": "npm:@typescript/typescript6@6.0.2"
+  }
+}
