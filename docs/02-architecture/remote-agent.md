@@ -8,12 +8,15 @@ The agent controls Docker and firewall rules, so it is equivalent to root and ru
 
 ## Local files
 
+The current agent connects, renews its certificate and reports metrics. Job handlers, `state.json`, `upstreams/`, logs and housekeeping arrive with deployments.
+
 | Path | Content | Mode |
 |---|---|---|
 | `/etc/forgecloud-agent/agent.env` | Control Plane address, CA pin, log level | 0600 |
 | `/etc/forgecloud-agent/policy.json` | Local limits the Control Plane cannot change | 0600 |
 | `/var/lib/forgecloud-agent/identity/` | Private key, certificate, CA certificate | 0700 directory |
 | `/var/lib/forgecloud-agent/jobs/` | One journal file per job, without secrets | 0700 directory |
+| `/var/lib/forgecloud-agent/status.json` | Connection state, which the installer waits for | 0600 |
 | `/var/lib/forgecloud-agent/state.json` | Active deployment per application, last route snapshot | 0600 |
 | `/var/lib/forgecloud-agent/upstreams/<application_id>` | Address of the active container, read by Caddy | 0644 |
 | `/var/lib/forgecloud-agent/work/` | Temporary build workspaces | 0700 directory |

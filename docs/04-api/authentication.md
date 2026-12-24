@@ -2,6 +2,8 @@
 
 ## Endpoints
 
+Implemented so far: `bootstrap`, `login`, `logout` and `me`. The rest arrive with account management. `api/openapi.yaml` lists what the server serves.
+
 | Method and path | Purpose | Access |
 |---|---|---|
 | `POST /auth/bootstrap` | Create the first administrator | Public, bootstrap token |

@@ -2,6 +2,8 @@
 
 One repository, one Go module and one web application, so protocol and API changes land together.
 
+Entries marked (planned) do not exist yet.
+
 ```text
 forgecloud/
 ├── api/openapi.yaml            HTTP contract
@@ -11,31 +13,36 @@ forgecloud/
 │   └── forgecloud-agent/
 ├── internal/
 │   ├── server/                 Control Plane modules
-│   │   ├── identity/  authz/  servers/  projects/  apps/
-│   │   ├── deployments/  routing/  jobs/  gateway/
-│   │   ├── telemetry/  secrets/  audit/
-│   │   └── httpapi/
+│   │   ├── identity/  authz/  servers/  gateway/  ca/
+│   │   ├── telemetry/  secrets/  audit/  ratelimit/
+│   │   ├── database/  apperr/  httpapi/
+│   │   ├── servertest/         In-memory stores for tests
+│   │   └── projects/  apps/  deployments/  routing/  jobs/  (planned)
 │   ├── agent/
 │   │   ├── connection/         Enrolment, stream, renewal
-│   │   ├── jobs/               Journal and execution
+│   │   ├── jobs/               Journal, later execution
 │   │   ├── policy/             Local validation
 │   │   ├── dockerx/            Only package importing the Moby client
-│   │   ├── build/  deploy/  proxy/  firewall/
-│   │   └── metrics/  logs/
-│   ├── gen/                    Generated protobuf and OpenAPI code
-│   └── shared/                 Small helpers used by both: config, logging, validation, pki
+│   │   ├── metrics/  atomicfile/
+│   │   ├── agenttest/          Fake Control Plane for tests
+│   │   └── build/  deploy/  proxy/  firewall/  logs/  (planned)
+│   ├── archtest/               Import rules, as a test
+│   ├── gen/                    Generated protobuf, OpenAPI and SQL code
+│   └── shared/                 Used by both: config, logging, pki, secret, version
 ├── db/
-│   ├── migrations/
-│   ├── queries/                sqlc input, one file per module
+│   ├── migrations/             Embedded into the server
+│   ├── queries/                sqlc input, one file per area
 │   └── sqlc.yaml
-├── web/                        Next.js application
+├── web/                        Next.js application, with mock/ API
 ├── deploy/
-│   ├── compose/                Production Compose file and Caddy configuration
-│   ├── install/                Agent and Control Plane installers
-│   └── images/                 Dockerfiles, including the Git helper
+│   ├── install/                Agent installer, systemd unit, binary build script
+│   ├── compose/                Production Compose file and Caddy configuration (planned)
+│   └── images/                 Dockerfiles, including the Git helper (planned)
+├── scripts/                    Code generation and test database
 ├── test/
-│   ├── integration/  e2e/
-│   └── fixtures/apps/          Sample applications
+│   ├── integration/            Real agent connection against the real gateway
+│   ├── spikes/                 Throwaway experiments
+│   └── e2e/  fixtures/apps/    (planned)
 ├── docs/
 ├── Taskfile.yml
 └── go.mod
@@ -43,7 +50,7 @@ forgecloud/
 
 ## Import rules
 
-Enforced by a linter in CI:
+Enforced by `internal/archtest`, which runs with `go test`:
 
 - `internal/server` and `internal/agent` never import each other.
 - `internal/shared` imports neither.
@@ -58,9 +65,10 @@ Generated code is committed, and CI fails if regenerating it changes anything.
 ```text
 web/src/
 ├── app/          Routes and layouts
-├── features/     servers, projects, applications, deployments, admin
+├── features/     auth, overview, servers, later projects, applications, deployments, admin
 ├── components/   Shared UI, including shadcn/ui
-└── lib/          Generated API client, WebSocket client, formatting
+├── lib/          Generated API types and client, security, formatting, later WebSocket
+└── proxy.ts      Content security policy with a nonce per request
 ```
 
 The dashboard is a client of the public API with no private endpoints and no business logic in Next.js. TanStack Query holds server state. Zustand is added only if shared client state appears that URL parameters and React state cannot hold. The production image uses Next.js standalone output.

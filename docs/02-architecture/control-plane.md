@@ -36,7 +36,7 @@ Rules:
 | Retention | Hourly | Delete old metrics, sessions, tokens and logs |
 | Certificate check | Daily | Renew the gateway certificate, warn about expiring agents |
 
-The binary has the subcommands `serve`, `migrate`, `admin create-bootstrap-token` and `keys rotate`.
+The binary has the subcommands `serve`, `migrate`, `admin create-ca`, `admin create-bootstrap-token` and `version`. `keys rotate` is planned.
 
 ## Dispatch
 

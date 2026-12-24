@@ -1,6 +1,6 @@
 # API overview
 
-JSON over HTTPS at `/api/v1`. `api/openapi.yaml` will be the contract, written before handlers, with Go types and a TypeScript client generated from it. The documents here define its content.
+JSON over HTTPS at `/api/v1`. `api/openapi.yaml` is the contract, written before handlers, with Go and TypeScript types generated from it. The documents here also describe endpoints of later phases.
 
 ## Conventions
 
@@ -9,6 +9,17 @@ JSON over HTTPS at `/api/v1`. `api/openapi.yaml` will be the contract, written b
 - `PATCH` changes only the fields supplied. `null` clears an optional field.
 - Creation returns `201`. Work done by an agent returns `202` with the created resource. Deletion returns `204`, or `202` if an agent must act.
 - Every response has `X-Request-ID`.
+
+Outside `/api/v1` the server also serves:
+
+| Path | Listener | Content |
+|---|---|---|
+| `GET /healthz` | API | The process is up |
+| `GET /readyz` | API | The database answers and is migrated, and the server is not shutting down |
+| `GET /install/{file}` | API | `agent.sh`, `forgecloud-agent-linux-{amd64,arm64}` and their `.sha256` |
+| `/metrics` | Metrics | Prometheus metrics |
+
+Idempotency and the WebSocket below are not implemented yet.
 
 ## Authentication
 

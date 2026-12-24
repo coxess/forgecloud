@@ -10,9 +10,11 @@
 
 ## Steps
 
+Projects, the Caddy proxy and firewall rules arrive with deployments. Today the agent enrols, connects and reports status and metrics, so step 5 and the last installer step below do not apply yet.
+
 1. In the dashboard choose **Add server** and enter a name and public address.
 2. Connect with your own SSH access and run the displayed command.
-3. Paste the enrolment token when asked. For automation, use `--token-file`.
+3. Paste the enrolment token when asked. For automation, see the options below.
 4. Wait for the dashboard to show **online**.
 5. Grant the server to a project.
 
@@ -27,13 +29,34 @@
 
 Running it again upgrades or repairs an installation and keeps identity and policy.
 
+## Installer options
+
+| Option | Meaning |
+|---|---|
+| `--server host:port`, `--ca-pin sha256:<hex>` | Required on first install, remembered afterwards |
+| `--token-file path` | Read the token from a file of mode 0600 instead of asking. The agent deletes it after use |
+| `--install-docker` | Install Docker without asking |
+| `--reenroll` | Replace the identity of an enrolled server |
+| `--download-url url` | HTTPS base for the binaries, by default `https://<server host>/install` |
+
+The installer refuses a token given on the command line. It requires at least 1800 MiB of memory and warns below 4 GiB.
+
+## Agent commands
+
+```text
+forgecloud-agent enroll [--server host:port] [--ca-pin sha256:...] [--token-file path] [--force]
+forgecloud-agent run
+forgecloud-agent uninstall [--remove-workloads [--remove-volumes]]
+forgecloud-agent version
+```
+
 ## systemd
 
 The unit uses `Restart=always`, starts after Docker, and sets `NoNewPrivileges`, `ProtectSystem=strict` with explicit writable paths, `ProtectHome` and `PrivateTmp`. These reduce accidents, but do not contain a process that controls Docker.
 
 ## Removal
 
-`forgecloud-agent uninstall` stops the service and removes its binary, identity and firewall rules. Containers and volumes stay unless `--remove-workloads` is given, and volumes need a second explicit flag.
+`forgecloud-agent uninstall` stops the service and removes its binary, identity and local state. It keeps `policy.json`. Once the agent creates firewall rules, containers and volumes, uninstall will also remove the rules. Containers and volumes will stay unless `--remove-workloads` is given, and volumes also need `--remove-volumes`. The current agent creates none of these, so the two flags have no effect.
 
 ## Problems
 

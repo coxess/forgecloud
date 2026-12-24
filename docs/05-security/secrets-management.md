@@ -28,7 +28,7 @@ Additional authenticated data is `table:column:row identifier`. A ciphertext cop
 
 - 32 random bytes in base64, created by the installer at `/etc/forgecloud/master.key`.
 - The key file can hold one current key and several older ones, each with an ID.
-- Rotation: add a new key, restart, run `forgecloud-server keys rotate` to wrap data keys again in batches, then remove the old key once no row uses it. Values themselves are not re-encrypted.
+- Rotation: add a new key, restart, run `forgecloud-server keys rotate` (not implemented yet) to wrap data keys again in batches, then remove the old key once no row uses it. Values themselves are not re-encrypted.
 - **Losing the key makes stored secrets unrecoverable.** Back it up separately from the database, since a backup containing both protects neither.
 
 A plain file is chosen over a key management service to keep installation simple. The `secrets` module has one interface for wrapping keys, so a service can be added later.
