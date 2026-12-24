@@ -18,12 +18,12 @@ tasks:
       - sh scripts/gen.sh
 
   check:
-    desc: Formatting, vet, tests and dashboard type check
+    desc: Formatting, vet, tests and dashboard checks
     cmds:
       - test -z "$(gofmt -l cmd internal)"
       - go vet ./...
       - go test ./...
-      - cd web && bun run typecheck
+      - cd web && bun run gen:api:check && bun run typecheck && bun run lint && bun run test
 
   test:integration:
     desc: Tests that need PostgreSQL
