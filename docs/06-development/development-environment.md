@@ -21,6 +21,8 @@ On a host without a C compiler, prefix Go commands with `CGO_ENABLED=0`. The rac
 
 | Command | Without Task | Action |
 |---|---|---|
+| `task setup` | `sh scripts/dev-setup.sh` | Development key, CA, agent downloads, dashboard packages and `.env` |
+| `task dev` | `sh scripts/dev.sh` | Migrate, then run the server and dashboard |
 | `task tools` | `sh scripts/tools.sh` | Download the pinned generators |
 | `task gen` | `sh scripts/gen.sh` | Generate protobuf, OpenAPI, SQL and dashboard types |
 | `task check` | See `Taskfile.yml` | Formatting, `go vet`, Go tests, dashboard type check, lint and tests |
@@ -29,7 +31,13 @@ On a host without a C compiler, prefix Go commands with `CGO_ENABLED=0`. The rac
 
 Run `bun install --frozen-lockfile` in `web/` once before the dashboard commands.
 
-Planned but not provided yet: `task setup` (development key, CA and `.env`), `task dev` (PostgreSQL, server and dashboard with reload), `task agent:vm` (disposable VM with an enrolled agent) and `task test:e2e`.
+### Setup and dev
+
+Run `task setup` once, then `task dev`. Neither starts PostgreSQL. `task dev` takes the connection URL from `FORGECLOUD_DATABASE_URL`, else from `.tools/test-database-url`, else from `.tools/dev/database-url` as written by an earlier run, and applies the migrations to that database. Both scripts need `go` and `bun` on `PATH`, and `GO` can name another go command.
+
+`task setup` keeps an existing key, CA and `.env`. Settings in `.env` override the same variables in the shell, so edit the file to change them. The dashboard reloads on change. The server does not, so restart `task dev` after changing Go code. For the first administrator, run `go run ./cmd/forgecloud-server admin create-bootstrap-token` with `FORGECLOUD_DATABASE_URL_FILE=$PWD/.tools/dev/database-url` and open `http://localhost:3000/setup`.
+
+Planned but not provided yet: `task agent:vm` (disposable VM with an enrolled agent) and `task test:e2e`.
 
 ## Tests
 
@@ -56,7 +64,7 @@ The mock's sign-in values are at the top of `web/mock/server.ts`.
 
 ## Run the Control Plane
 
-This needs PostgreSQL 18. From the repository root:
+`task setup` and `task dev` do this. The same steps by hand need PostgreSQL 18. From the repository root:
 
 ```bash
 umask 077

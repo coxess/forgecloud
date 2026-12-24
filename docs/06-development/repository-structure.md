@@ -38,7 +38,7 @@ forgecloud/
 │   ├── install/                Agent installer, systemd unit, binary build script
 │   ├── compose/                Production Compose file and Caddy configuration (planned)
 │   └── images/                 Dockerfiles, including the Git helper (planned)
-├── scripts/                    Code generation and test database
+├── scripts/                    Code generation, dev setup and test database
 ├── test/
 │   ├── integration/            Real agent connection against the real gateway
 │   ├── spikes/                 Throwaway experiments

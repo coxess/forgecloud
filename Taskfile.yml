@@ -12,6 +12,16 @@ tasks:
     cmds:
       - sh scripts/tools.sh
 
+  setup:
+    desc: Development key, CA, agent downloads, dashboard packages and .env
+    cmds:
+      - sh scripts/dev-setup.sh
+
+  dev:
+    desc: Migrate, then run the server and dashboard against a running PostgreSQL
+    cmds:
+      - sh scripts/dev.sh
+
   gen:
     desc: Regenerate protobuf, OpenAPI, SQL and dashboard types
     cmds:
