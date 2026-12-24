@@ -31,7 +31,7 @@ A self-review of the draft, completed on 2026-12-23. An independent reviewer sho
 | Small servers | A build can compete with applications for memory |
 | Firewall rules | Host tools may flush them. The agent checks before each build, but a change during one is possible |
 | Docker client v0.x | Breaking changes are likely. They are limited to `dockerx` |
-| Traffic switch | [ADR-011](../02-architecture/architecture-decisions.md#adr-011-deployments-do-not-reload-caddy) rests on Docker DNS behaviour that has not been tested |
+| Traffic switch | [ADR-011](../02-architecture/architecture-decisions.md#adr-011-deployments-do-not-reload-caddy) has been measured with Caddy but not with Docker networking and mounts |
 
 ## Expected bottlenecks
 
@@ -62,4 +62,4 @@ Do not remove build isolation, egress rules, the health gate or restore testing.
 | R-5 | Container escape | Low | High | Patching, separate servers |
 | R-6 | Certificate authority rate limits | Medium | Medium | DNS check first, staging CA for tests |
 | R-7 | Protocol drift between versions | Medium | Medium | Compatibility test with the previous minor version |
-| R-8 | Docker DNS does not behave as ADR-011 assumes | Medium | High | Test with Docker before the Phase 2 rollout code |
+| R-8 | Name resolution or the upstream mount does not behave as ADR-011 assumes | Medium | High | Test with Docker before the Phase 2 rollout code |

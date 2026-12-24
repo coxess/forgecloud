@@ -88,12 +88,12 @@ River was considered as a PostgreSQL queue library. It runs worker functions in-
 
 ## ADR-011: Deployments do not reload Caddy
 
-**Status.** Proposed, from [spike S-3](../10-spikes/S-3-caddy-reload.md). It must be checked on a host with Docker before Phase 2 relies on it.
+**Status.** Proposed, from [spike S-3](../10-spikes/S-3-caddy-reload.md). Measured with real Caddy, not yet with Docker.
 
-**Decision.** Caddy routes each application to a stable network alias on the project's ingress network, with upstream keep-alive off. A deployment switches traffic by giving the verified new container that alias and then stopping the old one. Caddy is loaded only when domains or ports change. This replaces the earlier switch step, which loaded a new configuration for every deployment.
+**Decision.** For each application, Caddy's `dial` value is the placeholder `{file./etc/caddy/upstreams/<application_id>}`, which Caddy reads on every request. The file holds `fc-<deployment_id>:<port>`, a name unique to one container on the project's ingress network. A deployment switches traffic by replacing the file with an atomic rename, then drains and stops the old container. Caddy is loaded only when domains change.
 
-**Why.** A load fails some requests every time, closes WebSockets and can leave a busy HTTP/2 connection on the old configuration with no time limit, answering 502 once the old container is gone.
+**Why.** A load fails some requests every time, closes WebSockets and can leave a busy HTTP/2 connection on the old configuration with no time limit. Rewriting the file failed no requests in the spike, with upstream keep-alive on, and every new request after the rename reached the new backend.
 
-**Alternatives.** A longer drain or a `grace_period` does not close the stuck connection. Turning off HTTP/2 costs every visitor performance and still cuts connections. A DNS server inside the agent would make running applications depend on the agent.
+**Alternatives.** A longer drain or a `grace_period` does not close the stuck connection. Turning off HTTP/2 costs every visitor performance and still cuts connections. A network alias shared by the old and new containers lost 42 to 86 requests per 8 handovers in a simulation with a fake DNS server. A DNS server inside the agent would make running applications depend on the agent.
 
-**Cost.** During the handover both versions can receive requests. Each proxied request opens a new upstream connection. Each project needs a second network. Domain changes still carry the reload weaknesses, though the names they route to stay valid.
+**Cost.** The design depends on Caddy evaluating placeholders in `dial`. The upstream directory must be mounted into the Caddy container. Each project needs a second network. Domain changes still carry the reload weaknesses, though the files they route through stay valid.

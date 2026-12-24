@@ -2594,7 +2594,6 @@ type Route struct {
 	state         protoimpl.MessageState `protogen:"open.v1"`
 	Hostname      string                 `protobuf:"bytes,1,opt,name=hostname,proto3" json:"hostname,omitempty"`
 	ApplicationId string                 `protobuf:"bytes,2,opt,name=application_id,json=applicationId,proto3" json:"application_id,omitempty"`
-	Port          uint32                 `protobuf:"varint,3,opt,name=port,proto3" json:"port,omitempty"`
 	unknownFields protoimpl.UnknownFields
 	sizeCache     protoimpl.SizeCache
 }
@@ -2641,13 +2640,6 @@ func (x *Route) GetApplicationId() string {
 		return x.ApplicationId
 	}
 	return ""
-}
-
-func (x *Route) GetPort() uint32 {
-	if x != nil {
-		return x.Port
-	}
-	return 0
 }
 
 type RoutesApplied struct {
@@ -3359,11 +3351,10 @@ const file_agent_v1_agent_proto_rawDesc = "" +
 	"generation\x12\x1d\n" +
 	"\n" +
 	"acme_email\x18\x02 \x01(\tR\tacmeEmail\x122\n" +
-	"\x06routes\x18\x03 \x03(\v2\x1a.forgecloud.agent.v1.RouteR\x06routes\"^\n" +
+	"\x06routes\x18\x03 \x03(\v2\x1a.forgecloud.agent.v1.RouteR\x06routes\"J\n" +
 	"\x05Route\x12\x1a\n" +
 	"\bhostname\x18\x01 \x01(\tR\bhostname\x12%\n" +
-	"\x0eapplication_id\x18\x02 \x01(\tR\rapplicationId\x12\x12\n" +
-	"\x04port\x18\x03 \x01(\rR\x04port\"\x90\x01\n" +
+	"\x0eapplication_id\x18\x02 \x01(\tR\rapplicationId\"\x90\x01\n" +
 	"\rRoutesApplied\x12\x1e\n" +
 	"\n" +
 	"generation\x18\x01 \x01(\x04R\n" +

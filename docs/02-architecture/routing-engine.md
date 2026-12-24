@@ -25,7 +25,7 @@ Each project has two bridge networks per server:
 - The **project network** carries traffic between the project's applications, which reach each other as `<application slug>:<port>`.
 - The **ingress network** carries traffic from Caddy. Only Caddy and verified application containers join it.
 
-Different projects have no shared network. Caddy joins every ingress network. There each application has the alias `fc-up-<application_id>`, which is the only upstream name Caddy's configuration uses.
+Different projects have no shared network. Caddy joins every ingress network. There each container is reached by its name, `fc-<deployment_id>`, which fits the 63-character limit of a DNS label.
 
 The agent allocates `/26` subnets from a configurable pool, `10.213.0.0/16` by default, and skips any overlapping an existing route. Relying on Docker's default pools would limit a server to a small number of networks.
 
@@ -38,12 +38,12 @@ A change to a domain increments the server's `routes_generation`. The Control Pl
   "generation": 42,
   "acme_email": "ops@example.com",
   "routes": [
-    { "hostname": "app.example.com", "application_id": "0198f3a2-7c1e-7b43-9a55-2f0c1d9e8b71", "port": 3000 }
+    { "hostname": "app.example.com", "application_id": "0198f3a2-7c1e-7b43-9a55-2f0c1d9e8b71" }
   ]
 }
 ```
 
-A route names an application, not a container. Because Caddy dials the application's alias, a deployment changes no Caddy configuration ([ADR-011](architecture-decisions.md#adr-011-deployments-do-not-reload-caddy)). The agent ignores a generation older than the one it has.
+A route names an application, not a container. Its upstream is read from a file that the agent rewrites on each deployment, so a deployment changes no Caddy configuration ([ADR-011](architecture-decisions.md#adr-011-deployments-do-not-reload-caddy)). The agent ignores a generation older than the one it has.
 
 ## Applying configuration
 
@@ -52,9 +52,10 @@ A route names an application, not a container. Because Caddy dials the applicati
 3. Send it to `POST /load` over the Unix socket. Caddy keeps the previous configuration if the new one fails.
 4. Persist the generation and report `RoutesApplied`.
 
-Every route also sets two things that [spike S-3](../10-spikes/S-3-caddy-reload.md) showed to matter:
+Every route also sets these, from [spike S-3](../10-spikes/S-3-caddy-reload.md):
 
-- Upstream keep-alive is off, so no pooled connection outlives the container it reached.
+- `dial` is `{file./etc/caddy/upstreams/<application_id>}`. The agent writes `fc-<deployment_id>:<port>` to `/var/lib/forgecloud-agent/upstreams/<application_id>` through a temporary file and a rename, with mode 0644. The directory, not the single file, is mounted read-only into Caddy, so that a rename is visible.
+- Upstream keep-alive stays on, with an idle timeout of 4 s. A new deployment has a new name, so it never reuses a connection to the old container. The short timeout is meant to close idle connections before an application does. It has not been tested.
 - `stream_close_delay` is 5 minutes, so a load does not close every WebSocket at once.
 
 A load can still fail requests in flight and leave a busy HTTP/2 connection on the previous route table. This is why only domain and port changes cause one.

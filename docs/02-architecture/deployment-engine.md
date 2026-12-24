@@ -40,7 +40,7 @@ stateDiagram-v2
   cancelled --> [*]
 ```
 
-Connecting the new container to the ingress network is the commit point. Cancellation is refused from `routing` onwards. A cleanup problem after the switch is a warning, not a failure.
+Replacing the upstream file is the commit point. Cancellation is refused from `routing` onwards. A cleanup problem after the switch is a warning, not a failure.
 
 Every application takes this step, with or without a domain. No Caddy load is involved ([ADR-011](architecture-decisions.md#adr-011-deployments-do-not-reload-caddy)).
 
@@ -55,7 +55,7 @@ The strategy follows from whether the application has volumes. It is not a setti
 | On failure | Remove new. Old was never touched | Remove new, start old again |
 | Reason | Safe overlap | Two processes writing one volume can corrupt data |
 
-**Switching** connects the verified container to the project's ingress network with the alias `fc-up-<application_id>`. From then on both versions can receive requests. After 2 s the agent sends the old one `SIGTERM`, allows 30 s, then `SIGKILL`. Applications should finish requests in progress on `SIGTERM`, because one that exits at once drops them. Start-first temporarily needs memory for two containers.
+**Switching** connects the verified container to the project's ingress network, checks that its name resolves there, and replaces the application's upstream file ([ADR-011](architecture-decisions.md#adr-011-deployments-do-not-reload-caddy)). New requests go to the new container from that moment. After 2 s the agent sends the old one `SIGTERM`, allows 30 s, then `SIGKILL`. Applications should finish requests in progress on `SIGTERM`, because one that exits at once drops them. Start-first temporarily needs memory for two containers.
 
 ## Container specification
 
@@ -63,7 +63,7 @@ The agent builds the specification itself. The Control Plane supplies only the v
 
 | Setting | Value |
 |---|---|
-| Name | `fc-<application_id>-<deployment_id>` |
+| Name | `fc-<deployment_id>`. The application is identified by label |
 | Image | By ID |
 | Labels | `forgecloud.managed`, `project_id`, `application_id`, `deployment_id` under the `forgecloud.` prefix |
 | Network | Project network, then also the ingress network once verified. No published ports |

@@ -66,7 +66,7 @@ sequenceDiagram
   loop until healthy or timed out
     A->>A: Probe container
   end
-  A->>A: Give the new container the upstream alias
+  A->>A: Point the upstream file at the new container
   A->>A: Record active deployment, then stop and remove old container
   A-->>S: JobResult succeeded
   S->>D: Finish job and set active deployment in one transaction

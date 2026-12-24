@@ -1,6 +1,6 @@
 # Spike S-3: Caddy reload during a traffic switch
 
-Run on 2026-12-23 and 2026-12-24. **Result: the originally documented design fails the pass condition.** The replacement is [ADR-011](../02-architecture/architecture-decisions.md#adr-011-deployments-do-not-reload-caddy), which stays proposed until it is checked with Docker.
+Run on 2026-12-23 and 2026-12-24. **Result: the originally documented design fails the pass condition.** The replacement is [ADR-011](../02-architecture/architecture-decisions.md#adr-011-deployments-do-not-reload-caddy), which switches by rewriting a file that Caddy reads. It stays proposed until it is checked with Docker.
 
 ## Question
 
@@ -16,7 +16,7 @@ Can a deployment switch traffic by loading a new Caddy configuration? Pass condi
   CADDY_BIN=/path/to/caddy go test -tags spike -v -count=1 ./test/spikes/s3caddy/
   ```
 
-  Two of these tests fail on purpose: they assert the behaviour the original design needed.
+  Some of these tests fail on purpose: they assert the behaviour that a rejected design needed.
 
 ## Results
 
@@ -53,6 +53,20 @@ A TCP forwarder stood in for a name whose target moves, so Caddy was never reloa
 
 The lower throughput is the cost of a new TCP connection per request, which PRoot makes unusually expensive. It has not been measured on a server.
 
+### Switching by rewriting an upstream file
+
+`dial` was `{file.<path>}`, and each switch replaced the file with a rename. [fileupstream_test.go](../../test/spikes/s3caddy/fileupstream_test.go) ran 5 times with 8 switches per run, under the same load, with upstream keep-alive on and off.
+
+| Observation | Result |
+|---|---|
+| Failed requests | 0 in every run |
+| First request after a rename, HTTP/1.1 and HTTP/2 | Served by the new backend |
+| Backend stopped, name unknown, file empty or missing, with an error route | 503 |
+
+### A shared name in DNS, simulated
+
+[handover_test.go](../../test/spikes/s3caddy/handover_test.go) modelled the first draft of ADR-011: a fake DNS server listing the old and new backends under one name, keep-alive off, no reload. Over 8 handovers it lost requests in every run (42 to 86 in 5 runs), mostly 502 responses and connection resets. That draft was dropped. This test fails on purpose.
+
 ### Other behaviour the design relies on
 
 | Behaviour | Result |
@@ -67,4 +81,5 @@ Caddy also [closes WebSocket connections when its configuration is reloaded](htt
 ## Not tested
 
 - HTTP/3.
-- Docker's embedded DNS with a shared alias: whether it returns both containers, when a stopping container leaves the answer, and whether Caddy's dialer moves to the second address when the first refuses. ADR-011 depends on these.
+- Docker: resolving a container name on the ingress network from the Caddy container, and seeing a rename through the directory mount. ADR-011 depends on both.
+- The 4 s upstream idle timeout against an application that closes idle connections early.

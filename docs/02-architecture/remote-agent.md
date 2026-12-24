@@ -15,6 +15,7 @@ The agent controls Docker and firewall rules, so it is equivalent to root and ru
 | `/var/lib/forgecloud-agent/identity/` | Private key, certificate, CA certificate | 0700 directory |
 | `/var/lib/forgecloud-agent/jobs/` | One journal file per job, without secrets | 0700 directory |
 | `/var/lib/forgecloud-agent/state.json` | Active deployment per application, last route snapshot | 0600 |
+| `/var/lib/forgecloud-agent/upstreams/<application_id>` | Address of the active container, read by Caddy | 0644 |
 | `/var/lib/forgecloud-agent/work/` | Temporary build workspaces | 0700 directory |
 
 Files are replaced atomically: write a temporary file, sync it, rename it, sync the directory. A local database is unnecessary for this amount of data.
@@ -64,7 +65,7 @@ Handlers are Go functions selected by a typed message. There is no handler that 
 
 The agent never resumes a half-finished job. On start it examines each unfinished entry:
 
-- If the job's container is on the ingress network, the switch had already happened. The agent finishes cleaning up and reports success. Docker, not `state.json`, is authoritative here.
+- If the application's upstream file names the job's container, the switch had already happened. The agent finishes cleaning up and reports success. That file, not `state.json`, is authoritative here.
 - Otherwise it removes that job's containers and workspace, restarts the previous container if the job had stopped it, and reports `agent_interrupted`.
 
 ## Logs
