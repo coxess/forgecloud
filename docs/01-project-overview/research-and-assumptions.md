@@ -23,7 +23,7 @@ Checked on 2026-12-23 against package registries and official documentation. Rec
 | Caddy | v2.11.9 | Reverse proxy |
 | Next.js, React | 16.5.3, 19.3.1 | Dashboard |
 | Tailwind CSS, TanStack Query | 4.3.5, 5.108.9 | Dashboard |
-| TypeScript | 7.1.2 | Confirm Next.js and lint tool support in Phase 0 before pinning |
+| TypeScript | 7.1.2, plus 6.0.2 | `bun run typecheck` uses 7.1.2. The package named `typescript` is the `@typescript/typescript6` compatibility package, which ESLint and `next build` resolve |
 
 ## Findings that shaped the design
 
