@@ -426,7 +426,7 @@ func closeStream(stream agentStream, received <-chan *agentv1.ControlMessage, en
 	for {
 		select {
 		case <-received:
-		case <-ended:
+		case <-ended: //nolint:errcheck // the stream is being closed, its error is moot
 			return
 		case <-timeout:
 			return

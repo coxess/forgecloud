@@ -135,7 +135,7 @@ func TestIssueAgent(t *testing.T) {
 	if _, err := cert.Verify(x509.VerifyOptions{Roots: authority.Pool(), KeyUsages: []x509.ExtKeyUsage{x509.ExtKeyUsageServerAuth}}); err == nil {
 		t.Fatal("an agent certificate is accepted as a server certificate")
 	}
-	lifetime := issued.NotAfter.Sub(time.Now())
+	lifetime := time.Until(issued.NotAfter)
 	if lifetime > pki.AgentCertificateLifetime || lifetime < pki.AgentCertificateLifetime-time.Minute {
 		t.Fatalf("lifetime %v", lifetime)
 	}

@@ -309,7 +309,7 @@ func TestEnrollPromptsOnTheTerminal(t *testing.T) {
 		buf := make([]byte, 256)
 		for {
 			n, err := master.Read(buf)
-			shown.Write(buf[:n])
+			_, _ = shown.Write(buf[:n])
 			if err != nil {
 				return
 			}

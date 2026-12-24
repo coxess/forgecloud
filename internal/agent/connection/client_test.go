@@ -150,7 +150,7 @@ func TestClientReconnects(t *testing.T) {
 	}
 	for _, f := range faults {
 		f.inject(session)
-		closed(t, session)
+		_ = closed(t, session)
 		session = cp.Accept(t, within)
 		if session.ServerID != id.ServerID || receive(t, session).GetHeartbeat() == nil {
 			t.Fatalf("%s: the new stream is not working", f.name)
@@ -159,7 +159,7 @@ func TestClientReconnects(t *testing.T) {
 	a.running(t, 0)
 
 	cp.Stop()
-	closed(t, session)
+	_ = closed(t, session)
 	time.Sleep(300 * time.Millisecond) // several failed attempts
 	cp.Restart(t)
 	cp.Accept(t, within)
