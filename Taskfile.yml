@@ -20,7 +20,7 @@ tasks:
   check:
     desc: Formatting, vet, tests and dashboard checks
     cmds:
-      - test -z "$(gofmt -l cmd internal)"
+      - test -z "$(gofmt -l $(git ls-files '*.go'))"
       - go vet ./...
       - go test ./...
       - cd web && bun run gen:api:check && bun run typecheck && bun run lint && bun run test
