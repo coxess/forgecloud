@@ -40,3 +40,12 @@
 ## CI gates
 
 Formatting, `go vet`, linting, race-enabled tests, generated-code check, migration check, API compatibility check, vulnerability scans, web type check, tests and build.
+
+`.github/workflows/ci.yml` runs them with these tools:
+
+- Linting: `golangci-lint` (`.golangci.yml`) and ESLint.
+- API compatibility: `oasdiff` for `openapi.yaml` and `buf breaking` for `agent.proto`, against the base commit.
+- Vulnerability scans: `govulncheck` for Go and `bun audit` for the dashboard.
+- Secret scanning: `gitleaks` over the whole history. False positives go in `.gitleaksignore`.
+
+There is no image scan yet, because the repository builds no container image. Add it together with the first Dockerfile.

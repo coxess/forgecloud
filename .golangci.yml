@@ -1,0 +1,16 @@
+version: "2"
+linters:
+  default: standard
+  enable:
+    - depguard
+  settings:
+    depguard:
+      rules:
+        moby:
+          deny:
+            - pkg: github.com/docker/docker
+              desc: deprecated since Docker 29, use github.com/moby/moby
+  exclusions:
+    presets:
+      # Unchecked Close, Remove and printing to the terminal.
+      - std-error-handling
