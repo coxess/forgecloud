@@ -40,7 +40,12 @@ type backend struct {
 
 func startBackend(t *testing.T, version string) *backend {
 	t.Helper()
-	ln, err := net.Listen("tcp", "127.0.0.1:0")
+	return startBackendOn(t, version, "127.0.0.1:0")
+}
+
+func startBackendOn(t *testing.T, version, address string) *backend {
+	t.Helper()
+	ln, err := net.Listen("tcp", address)
 	if err != nil {
 		t.Fatal(err)
 	}
