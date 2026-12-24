@@ -23,6 +23,10 @@ port=5433
 repo=$(cd "$(dirname "$0")/.." && pwd)
 
 command -v initdb >/dev/null || pkg install -y postgresql
+if ! initdb --version >/dev/null; then
+	echo "PostgreSQL cannot start, usually because Termux packages are partly upgraded. Run 'pkg upgrade', then this script again." >&2
+	exit 1
+fi
 
 umask 077
 if [ ! -f "$data/PG_VERSION" ]; then
