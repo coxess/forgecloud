@@ -1,2 +1,2 @@
-# A made-up enrollment token used by the installer tests.
-5a22090d3344884426fb41e78fc2f9bc80daf85a:deploy/install/install_test.go:generic-api-key:30
+# Fake enrolment token used as a test fixture.
+468e4f7dc4338163cae9fe84cdc9cdc3abde3a6cc2f88d2119b12992403594cf:deploy/install/install_test.go:generic-api-key:30
