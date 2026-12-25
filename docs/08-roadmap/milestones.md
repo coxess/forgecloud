@@ -41,6 +41,28 @@ What these runs do not show:
 | M3: Team ready | 4 | Two projects with different members, servers and secrets, properly separated |
 | M4: Version 0.1.0 | 5 | Installed, upgraded and restored by someone who did not build it |
 
+### Phase 3 status on 2026-12-25
+
+The acceptance criteria of [Phase 3](development-phases.md#phase-3-reliable-lifecycle) pass on CI, within the limits below.
+
+| Criterion | Evidence |
+|---|---|
+| Q-05, restarts do not affect running applications | [`test/e2e`](../../test/e2e/outage_test.go) requests the application every 200 ms while the Control Plane and the agent are killed with `SIGKILL`. No request may fail |
+| Q-06, a failed start-first deployment never interrupts the previous version | `test/e2e` with an unhealthy and a broken version, and the [rollout test](../../internal/agent/runtime/docker_integration_test.go) with one that crashes and one that never listens, both under constant requests |
+| Q-07, a Control Plane crash loses no accepted deployment | `test/e2e` kills it at queued, building, verifying and routing, and once with a deployment the agent had not seen |
+| Volume data after a failed stop-first deployment | The [failure test](../../cmd/forgecloud-agent/docker_integration_test.go) checks a marker file after a crash, a health timeout, a cancel, a deadline and agent kills |
+| No orphaned containers | Both kill tests list the containers after each case |
+
+The `runtime` workflow runs the rollout and failure tests on real Docker, amd64 and arm64. In the failure test the agent is the real program, the Control Plane is a test double, and the network is cut by a TCP proxy during preparing, starting, verifying, routing and building.
+
+What is not shown, so **M2 is not claimed**:
+
+- The server, the agent and the network fail on one runner. There are no two machines, no host reboot and no Docker Engine restart.
+- The Control Plane is not killed during the preparing and starting states, which pass too quickly to aim at, or during a stop, start, restart or removal job.
+- The agent is not killed during preparing. A cut connection is not packet loss.
+- The volume cases do not run against the real Control Plane.
+- `test/e2e` runs on amd64 only.
+
 ## Start here
 
 The first implementation task is spike S-1, because the build design depends on it. If rootless BuildKit cannot run acceptably on supported hosts, ADR-003 must change before the deployment code is written.

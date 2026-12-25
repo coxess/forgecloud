@@ -8,8 +8,6 @@ The agent controls Docker and firewall rules, so it is equivalent to root and ru
 
 ## Local files
 
-The current agent connects, renews its certificate and reports metrics. Job handlers, `state.json`, `upstreams/`, logs and housekeeping arrive with deployments.
-
 | Path | Content | Mode |
 |---|---|---|
 | `/etc/forgecloud-agent/agent.env` | Control Plane address, CA pin, log level | 0600 |
@@ -71,9 +69,12 @@ The agent never resumes a half-finished job. On start it examines each unfinishe
 - If the application's upstream file names the job's container, the switch had already happened. The agent finishes cleaning up and reports success. That file, not `state.json`, is authoritative here.
 - Otherwise it removes that job's containers and workspace, restarts the previous container if the job had stopped it, and reports `agent_interrupted`.
 
+If this cleanup fails, for example because Docker does not answer yet, the agent tries again every 5 s for 5 minutes and runs no other job for that application meanwhile.
+
 ## Logs
 
 - Deployment logs are split into lines, limited to 16 KiB each, scrubbed of known secret values, and sent in batches of 64 KiB or 250 ms. Unacknowledged batches are held in a 1 MiB memory buffer that applies back-pressure to the build.
+- A job result is sent after the Control Plane has acknowledged the job's log, or after 10 s without that.
 - If the connection is lost, logs go to a file in the workspace, capped at 10 MiB, and are sent on reconnect.
 - Runtime logs are read from Docker only while someone is watching. Containers use Docker's `local` log driver with rotation.
 
