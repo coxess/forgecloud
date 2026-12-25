@@ -52,7 +52,7 @@ const (
 )
 
 // CaddyImage is the pinned version measured in spike S-3.
-const CaddyImage = "caddy:2.11.4"
+const CaddyImage = "caddy:2.11.9"
 
 const (
 	caddyName    = "forgecloud-caddy"
