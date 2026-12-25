@@ -51,8 +51,9 @@ const (
 	LabelDeployment = "forgecloud.deployment_id"
 )
 
-// CaddyImage is the pinned version measured in spike S-3.
-const CaddyImage = "caddy:2.11.9"
+// CaddyImage is the version measured in spike S-3, pinned by the digest of its
+// multi-platform index.
+const CaddyImage = "caddy:2.11.9@sha256:ba5419d52b77fc3e52d78418342ed27f009d9d36dbae790d12a5dfbbde1b4ab7"
 
 const (
 	caddyName    = "forgecloud-caddy"

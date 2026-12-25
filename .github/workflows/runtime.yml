@@ -1,0 +1,37 @@
+name: runtime
+
+# The agent's rollout on a real Docker host: networks, Caddy, health gate,
+# upstream switch and a failed deployment that leaves the old version serving.
+on:
+  workflow_dispatch:
+  push:
+    paths:
+      - .github/workflows/runtime.yml
+      - go.mod
+      - internal/agent/runtime/**
+      - internal/agent/router/**
+      - internal/agent/egress/**
+      - internal/agent/dockerx/**
+
+permissions:
+  contents: read
+
+jobs:
+  rollout:
+    strategy:
+      fail-fast: false
+      matrix:
+        runner: [ubuntu-24.04, ubuntu-24.04-arm]
+    runs-on: ${{ matrix.runner }}
+    timeout-minutes: 20
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+      - uses: actions/setup-go@d8cbb8045d7f43706b9177cceb36c1f91a6644d5 # v7.1.0
+        with:
+          go-version-file: go.mod
+      - name: Compile the test
+        run: go test -c -tags dockerintegration -o "$RUNNER_TEMP/rollout" ./internal/agent/runtime
+      - name: Roll out on Docker
+        run: |
+          docker version
+          sudo "$RUNNER_TEMP/rollout" -test.v -test.timeout 12m -test.run '^TestRolloutOnDocker$'
