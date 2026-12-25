@@ -553,3 +553,18 @@ func TestAuditFailureFailsTheOperation(t *testing.T) {
 		t.Fatal("a server was stored without an audit record")
 	}
 }
+
+func TestInstallCommandWithCustomPort(t *testing.T) {
+	f := setup(t)
+	logger := slog.New(slog.DiscardHandler)
+	public, _ := url.Parse("https://forge.example.com:8443")
+	f.svc = servers.NewService(f.store, f.authority, telemetry.NewService(f.metrics, f.clock.Now),
+		audit.NewRecorder(f.log, logger), f.connections, logger, f.clock.Now,
+		servers.Config{PublicURL: public, AgentPort: "7443", Version: "0.2.0"})
+	_, install := f.register(t, "fra-1")
+	want := "curl -fsSL https://forge.example.com:8443/install/agent.sh -o agent.sh && sudo sh agent.sh --server forge.example.com:7443 --ca-pin " +
+		f.authority.Pin() + " --download-url https://forge.example.com:8443/install"
+	if install.Command != want {
+		t.Fatalf("command %q", install.Command)
+	}
+}

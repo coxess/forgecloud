@@ -389,8 +389,17 @@ func (s *Service) installCommand() string {
 	if strings.Contains(address, "[") {
 		address = "'" + address + "'"
 	}
-	return fmt.Sprintf("curl -fsSL %s/install/agent.sh -o agent.sh && sudo sh agent.sh --server %s --ca-pin %s",
+	command := fmt.Sprintf("curl -fsSL %s/install/agent.sh -o agent.sh && sudo sh agent.sh --server %s --ca-pin %s",
 		base, address, s.authority.Pin())
+	// The installer assumes port 443 for its downloads.
+	if port := s.config.PublicURL.Port(); port != "" && port != "443" && s.config.PublicURL.Scheme == "https" {
+		download := base + "/install"
+		if strings.Contains(download, "[") {
+			download = "'" + download + "'"
+		}
+		command += " --download-url " + download
+	}
+	return command
 }
 
 var noAddress = apperr.FieldError{Field: "public_ipv4", Code: "required", Message: "Give at least one public address."}
