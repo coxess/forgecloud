@@ -70,6 +70,36 @@ func (q *Queries) GetJob(ctx context.Context, id uuid.UUID) (Job, error) {
 	return i, err
 }
 
+const getLastAction = `-- name: GetLastAction :one
+SELECT id, server_id, application_id, deployment_id, type, status, params, offer_count, cancel_requested_at, not_after, error_code, error_message, requested_by, created_at, dispatched_at, started_at, finished_at FROM jobs WHERE application_id = $1 AND type IN ('start', 'stop', 'restart', 'remove_volume')
+ORDER BY created_at DESC, id DESC LIMIT 1
+`
+
+func (q *Queries) GetLastAction(ctx context.Context, applicationID uuid.NullUUID) (Job, error) {
+	row := q.db.QueryRow(ctx, getLastAction, applicationID)
+	var i Job
+	err := row.Scan(
+		&i.ID,
+		&i.ServerID,
+		&i.ApplicationID,
+		&i.DeploymentID,
+		&i.Type,
+		&i.Status,
+		&i.Params,
+		&i.OfferCount,
+		&i.CancelRequestedAt,
+		&i.NotAfter,
+		&i.ErrorCode,
+		&i.ErrorMessage,
+		&i.RequestedBy,
+		&i.CreatedAt,
+		&i.DispatchedAt,
+		&i.StartedAt,
+		&i.FinishedAt,
+	)
+	return i, err
+}
+
 const getRoutesGeneration = `-- name: GetRoutesGeneration :one
 SELECT routes_generation FROM servers WHERE id = $1
 `
@@ -79,6 +109,24 @@ func (q *Queries) GetRoutesGeneration(ctx context.Context, id uuid.UUID) (int64,
 	var routes_generation int64
 	err := row.Scan(&routes_generation)
 	return routes_generation, err
+}
+
+const getVolume = `-- name: GetVolume :one
+SELECT id, application_id, name, mount_path, created_at, deleted_at FROM volumes WHERE id = $1 AND deleted_at IS NULL
+`
+
+func (q *Queries) GetVolume(ctx context.Context, id uuid.UUID) (Volume, error) {
+	row := q.db.QueryRow(ctx, getVolume, id)
+	var i Volume
+	err := row.Scan(
+		&i.ID,
+		&i.ApplicationID,
+		&i.Name,
+		&i.MountPath,
+		&i.CreatedAt,
+		&i.DeletedAt,
+	)
+	return i, err
 }
 
 const insertJob = `-- name: InsertJob :exec
@@ -113,6 +161,30 @@ func (q *Queries) InsertJob(ctx context.Context, arg InsertJobParams) error {
 	return err
 }
 
+const insertVolume = `-- name: InsertVolume :exec
+INSERT INTO volumes (id, application_id, name, mount_path, created_at)
+VALUES ($1, $2, $3, $4, $5)
+`
+
+type InsertVolumeParams struct {
+	ID            uuid.UUID
+	ApplicationID uuid.UUID
+	Name          string
+	MountPath     string
+	CreatedAt     time.Time
+}
+
+func (q *Queries) InsertVolume(ctx context.Context, arg InsertVolumeParams) error {
+	_, err := q.db.Exec(ctx, insertVolume,
+		arg.ID,
+		arg.ApplicationID,
+		arg.Name,
+		arg.MountPath,
+		arg.CreatedAt,
+	)
+	return err
+}
+
 const listExpiredJobIDs = `-- name: ListExpiredJobIDs :many
 SELECT id FROM jobs WHERE status IN ('pending', 'dispatched', 'running') AND not_after <= $1::timestamptz ORDER BY not_after LIMIT 500
 `
@@ -130,35 +202,6 @@ func (q *Queries) ListExpiredJobIDs(ctx context.Context, now time.Time) ([]uuid.
 			return nil, err
 		}
 		items = append(items, id)
-	}
-	if err := rows.Err(); err != nil {
-		return nil, err
-	}
-	return items, nil
-}
-
-const listJobVolumes = `-- name: ListJobVolumes :many
-SELECT id, mount_path FROM volumes WHERE application_id = $1 AND deleted_at IS NULL ORDER BY id
-`
-
-type ListJobVolumesRow struct {
-	ID        uuid.UUID
-	MountPath string
-}
-
-func (q *Queries) ListJobVolumes(ctx context.Context, applicationID uuid.UUID) ([]ListJobVolumesRow, error) {
-	rows, err := q.db.Query(ctx, listJobVolumes, applicationID)
-	if err != nil {
-		return nil, err
-	}
-	defer rows.Close()
-	var items []ListJobVolumesRow
-	for rows.Next() {
-		var i ListJobVolumesRow
-		if err := rows.Scan(&i.ID, &i.MountPath); err != nil {
-			return nil, err
-		}
-		items = append(items, i)
 	}
 	if err := rows.Err(); err != nil {
 		return nil, err
@@ -250,6 +293,87 @@ func (q *Queries) ListOpenServerJobs(ctx context.Context, serverID uuid.UUID) ([
 	return items, nil
 }
 
+const listRemovalsDue = `-- name: ListRemovalsDue :many
+SELECT a.id, a.server_id, COALESCE(last.params, '{}'::jsonb)::jsonb AS params
+FROM applications a
+JOIN servers s ON s.id = a.server_id AND s.status = 'online'
+LEFT JOIN LATERAL (SELECT j.params, j.finished_at FROM jobs j
+  WHERE j.application_id = a.id AND j.type = 'remove_application' ORDER BY j.created_at DESC, j.id DESC LIMIT 1) last ON true
+WHERE a.deleted_at <= $1::timestamptz
+  AND NOT EXISTS (SELECT 1 FROM jobs j WHERE j.application_id = a.id AND
+    (j.status IN ('pending', 'dispatched', 'running') OR (j.type = 'remove_application' AND j.status = 'succeeded')))
+  AND (last.finished_at IS NULL OR last.finished_at <= $1::timestamptz)
+ORDER BY a.deleted_at
+LIMIT 100
+`
+
+type ListRemovalsDueRow struct {
+	ID       uuid.UUID
+	ServerID uuid.UUID
+	Params   []byte
+}
+
+// Removed applications whose server has not confirmed the removal. The
+// parameters of an earlier attempt are repeated.
+func (q *Queries) ListRemovalsDue(ctx context.Context, before time.Time) ([]ListRemovalsDueRow, error) {
+	rows, err := q.db.Query(ctx, listRemovalsDue, before)
+	if err != nil {
+		return nil, err
+	}
+	defer rows.Close()
+	var items []ListRemovalsDueRow
+	for rows.Next() {
+		var i ListRemovalsDueRow
+		if err := rows.Scan(&i.ID, &i.ServerID, &i.Params); err != nil {
+			return nil, err
+		}
+		items = append(items, i)
+	}
+	if err := rows.Err(); err != nil {
+		return nil, err
+	}
+	return items, nil
+}
+
+const listVolumes = `-- name: ListVolumes :many
+SELECT v.id, v.application_id, v.name, v.mount_path, v.created_at, v.deleted_at, EXISTS (SELECT 1 FROM jobs j WHERE j.application_id = v.application_id AND j.type = 'remove_volume'
+  AND j.status IN ('pending', 'dispatched', 'running') AND j.params->>'volume_id' = v.id::text) AS deleting
+FROM volumes v WHERE v.application_id = $1 AND v.deleted_at IS NULL ORDER BY v.name
+`
+
+type ListVolumesRow struct {
+	Volume   Volume
+	Deleting bool
+}
+
+func (q *Queries) ListVolumes(ctx context.Context, applicationID uuid.UUID) ([]ListVolumesRow, error) {
+	rows, err := q.db.Query(ctx, listVolumes, applicationID)
+	if err != nil {
+		return nil, err
+	}
+	defer rows.Close()
+	var items []ListVolumesRow
+	for rows.Next() {
+		var i ListVolumesRow
+		if err := rows.Scan(
+			&i.Volume.ID,
+			&i.Volume.ApplicationID,
+			&i.Volume.Name,
+			&i.Volume.MountPath,
+			&i.Volume.CreatedAt,
+			&i.Volume.DeletedAt,
+			&i.Deleting,
+		); err != nil {
+			return nil, err
+		}
+		items = append(items, i)
+	}
+	if err := rows.Err(); err != nil {
+		return nil, err
+	}
+	return items, nil
+}
+
 const lockApplicationOfJob = `-- name: LockApplicationOfJob :exec
 SELECT id FROM applications WHERE id = (SELECT j.application_id FROM jobs j WHERE j.id = $1) FOR NO KEY UPDATE
 `
@@ -290,19 +414,57 @@ func (q *Queries) LockJob(ctx context.Context, id uuid.UUID) (Job, error) {
 }
 
 const lockJobApplication = `-- name: LockJobApplication :one
-SELECT server_id, project_id FROM applications WHERE id = $1 AND deleted_at IS NULL FOR UPDATE
+SELECT server_id, project_id, active_deployment_id, observed_status FROM applications WHERE id = $1 AND deleted_at IS NULL FOR UPDATE
 `
 
 type LockJobApplicationRow struct {
-	ServerID  uuid.UUID
-	ProjectID uuid.UUID
+	ServerID           uuid.UUID
+	ProjectID          uuid.UUID
+	ActiveDeploymentID uuid.NullUUID
+	ObservedStatus     string
 }
 
 func (q *Queries) LockJobApplication(ctx context.Context, id uuid.UUID) (LockJobApplicationRow, error) {
 	row := q.db.QueryRow(ctx, lockJobApplication, id)
 	var i LockJobApplicationRow
-	err := row.Scan(&i.ServerID, &i.ProjectID)
+	err := row.Scan(
+		&i.ServerID,
+		&i.ProjectID,
+		&i.ActiveDeploymentID,
+		&i.ObservedStatus,
+	)
 	return i, err
+}
+
+const setActionStatus = `-- name: SetActionStatus :exec
+UPDATE applications SET observed_status = $1, observed_at = $2::timestamptz
+WHERE id = $3 AND active_deployment_id IS NOT NULL AND observed_status <> 'not_deployed' AND deleted_at IS NULL
+`
+
+type SetActionStatusParams struct {
+	ObservedStatus string
+	Now            time.Time
+	ID             uuid.UUID
+}
+
+// The outcome of a start, stop or restart, until the next heartbeat.
+func (q *Queries) SetActionStatus(ctx context.Context, arg SetActionStatusParams) error {
+	_, err := q.db.Exec(ctx, setActionStatus, arg.ObservedStatus, arg.Now, arg.ID)
+	return err
+}
+
+const setNotDeployed = `-- name: SetNotDeployed :exec
+UPDATE applications SET observed_status = 'not_deployed', observed_at = $1::timestamptz WHERE id = $2
+`
+
+type SetNotDeployedParams struct {
+	Now time.Time
+	ID  uuid.UUID
+}
+
+func (q *Queries) SetNotDeployed(ctx context.Context, arg SetNotDeployedParams) error {
+	_, err := q.db.Exec(ctx, setNotDeployed, arg.Now, arg.ID)
+	return err
 }
 
 const setObservedStatus = `-- name: SetObservedStatus :exec
@@ -326,6 +488,35 @@ func (q *Queries) SetObservedStatus(ctx context.Context, arg SetObservedStatusPa
 		arg.ServerID,
 		arg.DeploymentID,
 	)
+	return err
+}
+
+const softDeleteApplicationVolumes = `-- name: SoftDeleteApplicationVolumes :exec
+UPDATE volumes SET deleted_at = $1::timestamptz WHERE application_id = $2 AND deleted_at IS NULL
+`
+
+type SoftDeleteApplicationVolumesParams struct {
+	Now           time.Time
+	ApplicationID uuid.UUID
+}
+
+func (q *Queries) SoftDeleteApplicationVolumes(ctx context.Context, arg SoftDeleteApplicationVolumesParams) error {
+	_, err := q.db.Exec(ctx, softDeleteApplicationVolumes, arg.Now, arg.ApplicationID)
+	return err
+}
+
+const softDeleteVolume = `-- name: SoftDeleteVolume :exec
+UPDATE volumes SET deleted_at = $1::timestamptz WHERE id = $2 AND application_id = $3 AND deleted_at IS NULL
+`
+
+type SoftDeleteVolumeParams struct {
+	Now           time.Time
+	ID            uuid.UUID
+	ApplicationID uuid.UUID
+}
+
+func (q *Queries) SoftDeleteVolume(ctx context.Context, arg SoftDeleteVolumeParams) error {
+	_, err := q.db.Exec(ctx, softDeleteVolume, arg.Now, arg.ID, arg.ApplicationID)
 	return err
 }
 

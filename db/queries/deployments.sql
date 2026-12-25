@@ -40,12 +40,17 @@ WHERE applications.id = @application_id AND (active_deployment_id IS NULL OR act
   (SELECT o.id FROM deployments o WHERE o.application_id = @application_id AND o.number <= @number));
 
 -- name: ReleaseOldImages :exec
+-- The agent keeps the active image and the 5 most recent successful images.
 UPDATE deployments SET image_retained = false
 WHERE deployments.application_id = @application_id AND image_retained
-  AND deployments.id NOT IN (SELECT k.id FROM deployments k WHERE k.application_id = @application_id
-    AND k.status = 'succeeded' ORDER BY k.number DESC LIMIT 5)
-  AND deployments.id NOT IN (SELECT ap.active_deployment_id FROM applications ap
-    WHERE ap.id = @application_id AND ap.active_deployment_id IS NOT NULL);
+  AND deployments.image_id NOT IN (SELECT k.image_id FROM deployments k WHERE k.application_id = @application_id
+    AND k.status = 'succeeded' AND k.image_id IS NOT NULL GROUP BY k.image_id ORDER BY max(k.number) DESC LIMIT 5)
+  AND deployments.image_id IS DISTINCT FROM (SELECT act.image_id FROM applications ap
+    JOIN deployments act ON act.id = ap.active_deployment_id WHERE ap.id = @application_id);
+
+-- name: ReleaseImage :exec
+UPDATE deployments SET image_retained = false
+WHERE application_id = @application_id AND image_id = @image_id;
 
 -- name: GetProjectMemberRole :one
 SELECT role FROM project_members WHERE project_id = @project_id AND user_id = @user_id;

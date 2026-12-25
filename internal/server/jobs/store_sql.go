@@ -34,8 +34,16 @@ func (s *SQLStore) Create(ctx context.Context, c *Creation) error {
 		q := dbgen.New(tx)
 		if !c.AnyApplication {
 			// Serializes numbering and refuses removed applications.
-			if _, err := q.LockJobApplication(ctx, c.Job.ApplicationID); err != nil {
+			row, err := q.LockJobApplication(ctx, c.Job.ApplicationID)
+			if err != nil {
 				return notFound(err)
+			}
+			if c.Check != nil {
+				err := c.Check(App{ProjectID: row.ProjectID, ServerID: row.ServerID,
+					ActiveDeploymentID: row.ActiveDeploymentID, ObservedStatus: row.ObservedStatus})
+				if err != nil {
+					return err
+				}
 			}
 		}
 		if dep := c.Deployment; dep != nil {
@@ -150,6 +158,9 @@ func (s *SQLStore) Update(ctx context.Context, jobID uuid.UUID, change func(*Rec
 				}
 			}
 		}
+		if err := apply(ctx, q, j.ApplicationID, effects); err != nil {
+			return err
+		}
 		return audit.Insert(ctx, tx, effects.Events...)
 	})
 	return record, err
@@ -169,6 +180,38 @@ func load(ctx context.Context, q *dbgen.Queries, row dbgen.Job) (Record, error) 
 		record.Deployment = &dep
 	}
 	return record, nil
+}
+
+// apply writes the effects of a job on its application.
+func apply(ctx context.Context, q *dbgen.Queries, applicationID uuid.UUID, e Effects) error {
+	now := time.Now()
+	if e.Observed != "" {
+		err := q.SetActionStatus(ctx, dbgen.SetActionStatusParams{ID: applicationID, ObservedStatus: e.Observed, Now: now})
+		if err != nil {
+			return err
+		}
+	}
+	if e.RemovedVolume.Valid {
+		err := q.SoftDeleteVolume(ctx, dbgen.SoftDeleteVolumeParams{ID: e.RemovedVolume.UUID, ApplicationID: applicationID, Now: now})
+		if err != nil {
+			return err
+		}
+		if err := q.BumpConfigVersion(ctx, dbgen.BumpConfigVersionParams{ID: applicationID, Now: now}); err != nil {
+			return err
+		}
+		if err := q.SetNotDeployed(ctx, dbgen.SetNotDeployedParams{ID: applicationID, Now: now}); err != nil {
+			return err
+		}
+	}
+	if e.RemovedData {
+		if err := q.SoftDeleteApplicationVolumes(ctx, dbgen.SoftDeleteApplicationVolumesParams{ApplicationID: applicationID, Now: now}); err != nil {
+			return err
+		}
+	}
+	if e.ReleaseImage != "" {
+		return q.ReleaseImage(ctx, dbgen.ReleaseImageParams{ApplicationID: applicationID, ImageID: &e.ReleaseImage})
+	}
+	return nil
 }
 
 // Job implements Store.
@@ -256,13 +299,72 @@ func (s *SQLStore) Role(ctx context.Context, projectID, userID uuid.UUID) (strin
 
 // Volumes implements Store.
 func (s *SQLStore) Volumes(ctx context.Context, applicationID uuid.UUID) ([]Volume, error) {
-	rows, err := s.q().ListJobVolumes(ctx, applicationID)
+	rows, err := s.q().ListVolumes(ctx, applicationID)
 	if err != nil {
 		return nil, err
 	}
 	out := make([]Volume, len(rows))
 	for i, r := range rows {
-		out[i] = Volume{ID: r.ID, MountPath: r.MountPath}
+		out[i] = fromVolume(r.Volume)
+		out[i].Deleting = r.Deleting
+	}
+	return out, nil
+}
+
+func fromVolume(v dbgen.Volume) Volume {
+	return Volume{ID: v.ID, ApplicationID: v.ApplicationID, Name: v.Name, MountPath: v.MountPath, CreatedAt: v.CreatedAt}
+}
+
+// Volume implements Store.
+func (s *SQLStore) Volume(ctx context.Context, id uuid.UUID) (Volume, error) {
+	row, err := s.q().GetVolume(ctx, id)
+	if err != nil {
+		return Volume{}, notFound(err)
+	}
+	return fromVolume(row), nil
+}
+
+// CreateVolume implements Store.
+func (s *SQLStore) CreateVolume(ctx context.Context, v Volume, events ...audit.Event) error {
+	return pgx.BeginFunc(ctx, s.pool, func(tx pgx.Tx) error {
+		q := dbgen.New(tx)
+		if _, err := q.LockJobApplication(ctx, v.ApplicationID); err != nil {
+			return notFound(err)
+		}
+		err := q.InsertVolume(ctx, dbgen.InsertVolumeParams{
+			ID: v.ID, ApplicationID: v.ApplicationID, Name: v.Name, MountPath: v.MountPath, CreatedAt: v.CreatedAt,
+		})
+		if database.IsUniqueViolation(err, "volumes_name_key") || database.IsUniqueViolation(err, "volumes_path_key") {
+			return ErrVolumeExists
+		}
+		if err != nil {
+			return err
+		}
+		if err := q.BumpConfigVersion(ctx, dbgen.BumpConfigVersionParams{ID: v.ApplicationID, Now: v.CreatedAt}); err != nil {
+			return err
+		}
+		return audit.Insert(ctx, tx, events...)
+	})
+}
+
+// LastAction implements Store.
+func (s *SQLStore) LastAction(ctx context.Context, applicationID uuid.UUID) (Job, error) {
+	row, err := s.q().GetLastAction(ctx, uuid.NullUUID{UUID: applicationID, Valid: true})
+	if err != nil {
+		return Job{}, notFound(err)
+	}
+	return fromJob(row), nil
+}
+
+// RemovalsDue implements Store.
+func (s *SQLStore) RemovalsDue(ctx context.Context, before time.Time) ([]Removal, error) {
+	rows, err := s.q().ListRemovalsDue(ctx, before)
+	if err != nil {
+		return nil, err
+	}
+	out := make([]Removal, len(rows))
+	for i, r := range rows {
+		out[i] = Removal{ApplicationID: r.ID, ServerID: r.ServerID, Params: r.Params}
 	}
 	return out, nil
 }

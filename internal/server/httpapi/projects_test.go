@@ -66,7 +66,7 @@ func (e *env) fixture(admin string, server uuid.UUID, operation string) fixture 
 func (f fixture) fill(path string, server uuid.UUID) string {
 	return strings.NewReplacer("{serverId}", server.String(), "{projectId}", f.project.String(),
 		"{applicationId}", f.application.String(), "{credentialId}", f.credential.String(),
-		"{domainId}", f.domain.String()).Replace(path)
+		"{domainId}", f.domain.String(), "{volumeId}", volumeID.String()).Replace(path)
 }
 
 func (f fixture) body(operation string, server uuid.UUID) (any, bool) {
@@ -77,6 +77,7 @@ func (f fixture) body(operation string, server uuid.UUID) (any, bool) {
 		"UpdateApplication":   map[string]any{"name": "Site"},
 		"UpdateEnvVars":       map[string]any{"set": []any{map[string]any{"key": "A", "value": "1"}}},
 		"CreateDomain":        map[string]any{"hostname": "www.example.org"},
+		"CreateVolume":        map[string]any{"name": "files", "mount_path": "/files"},
 	}[operation]
 	return body, ok
 }

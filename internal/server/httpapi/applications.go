@@ -171,6 +171,13 @@ func (h *handlers) applicationDTO(ctx context.Context, a applications.Applicatio
 		}
 		dto.ActiveDeployment = d
 	}
+	if h.api.deployments != nil {
+		action, err := h.api.deployments.LastAction(ctx, a.ID)
+		if err != nil {
+			return apiv1.Application{}, err
+		}
+		dto.LastAction = actionDTO(action)
+	}
 	return dto, nil
 }
 

@@ -234,7 +234,7 @@ func assemble(ctx context.Context, cfg serveConfig, st stores, authority *ca.Aut
 	if err != nil {
 		return nil, err
 	}
-	for _, loop := range append(maintenance(fleet, identities, samples, recorder, names), jobLoops(dispatcher, st.jobs, now)...) {
+	for _, loop := range append(maintenance(fleet, identities, samples, recorder, names), jobLoops(dispatcher, st.jobs, registry, now)...) {
 		p.tasks = append(p.tasks, func(ctx context.Context) { loop.run(ctx, pr.leader, log) })
 	}
 	return p, nil

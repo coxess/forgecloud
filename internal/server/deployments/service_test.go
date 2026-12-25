@@ -233,7 +233,8 @@ func TestDeadlineAndRemoval(t *testing.T) {
 	e := newEnv(t)
 	v := e.create("build", "")
 	e.now = e.now.Add(jobs.DeployQueueDeadline)
-	e.must(e.d.Sweep(t.Context()))
+	_, err := e.d.Sweep(t.Context())
+	e.must(err)
 	if got := e.get(v.ID); got.ErrorCode != jobs.CodeDeadline {
 		t.Fatalf("deadline: %+v", got)
 	}
@@ -254,5 +255,116 @@ func TestOutsidersSeeNothing(t *testing.T) {
 	}
 	if _, err := e.s.Logs(t.Context(), other, v.ID, 0, 10); !apperr.Is(err, apperr.NotFound) {
 		t.Fatalf("logs: %v", err)
+	}
+}
+
+func (e *env) state(status string) {
+	app := e.store.Apps[e.app]
+	app.ObservedStatus = status
+	e.store.Apps[e.app] = app
+}
+
+func (e *env) status() string {
+	e.t.Helper()
+	app, err := e.store.App(e.t.Context(), e.app)
+	e.must(err)
+	return app.ObservedStatus
+}
+
+func TestLifecycleAndVolumes(t *testing.T) {
+	e := newEnv(t)
+	e.state(jobs.StatusNotDeployed)
+	if err := e.s.Act(t.Context(), e.dev, e.app, jobs.Stop); !apperr.Is(err, apperr.NoActiveDeployment) {
+		t.Fatalf("stop without container: %v", err)
+	}
+	for _, bad := range []string{"/", "/etc", "/proc/1", "data", "/a/../b", "/a:ro", "/dev/"} {
+		if _, err := e.s.CreateVolume(t.Context(), e.dev, e.app, "data", bad); !apperr.Is(err, apperr.ValidationFailed) {
+			t.Errorf("path %q: %v", bad, err)
+		}
+	}
+	volume, err := e.s.CreateVolume(t.Context(), e.dev, e.app, "data", "/var/data")
+	e.must(err)
+	if _, err := e.s.CreateVolume(t.Context(), e.dev, e.app, "data", "/other"); !apperr.Is(err, apperr.AlreadyExists) {
+		t.Fatalf("same name: %v", err)
+	}
+
+	e.create("build", "")
+	offer := e.offer()
+	if got := offer.GetDeploy().GetRuntime().GetVolumes(); len(got) != 1 || got[0].GetMountPath() != "/var/data" {
+		t.Fatalf("mounts: %v", got)
+	}
+	e.succeed(offer.GetJobId())
+
+	// Only an owner deletes, and only while stopped.
+	if _, err := e.s.DeleteVolume(t.Context(), e.dev, volume.ID); !apperr.Is(err, apperr.Forbidden) {
+		t.Fatalf("developer: %v", err)
+	}
+	e.store.Roles[[2]uuid.UUID{e.store.Apps[e.app].ProjectID, e.dev.UserID}] = "owner"
+	if _, err := e.s.DeleteVolume(t.Context(), e.dev, volume.ID); !apperr.Is(err, apperr.ResourceInUse) {
+		t.Fatalf("running: %v", err)
+	}
+
+	e.must(e.s.Act(t.Context(), e.dev, e.app, jobs.Stop))
+	if err := e.s.Act(t.Context(), e.dev, e.app, jobs.Start); !apperr.Is(err, apperr.OperationInProgress) {
+		t.Fatalf("second action: %v", err)
+	}
+	stop := e.offer()
+	if stop.GetStop().GetApplicationId() != e.app.String() {
+		t.Fatalf("offer: %v", stop)
+	}
+	e.succeed(stop.GetJobId())
+	if e.status() != jobs.StatusStopped {
+		t.Fatalf("status %s", e.status())
+	}
+	last, err := e.s.LastAction(t.Context(), e.app)
+	e.must(err)
+	if last.Type != jobs.Stop || last.Status != jobs.Succeeded {
+		t.Fatalf("last action: %+v", last)
+	}
+
+	_, err = e.s.DeleteVolume(t.Context(), e.dev, volume.ID)
+	e.must(err)
+	remove := e.offer()
+	if remove.GetRemoveVolume().GetVolumeId() != volume.ID.String() {
+		t.Fatalf("offer: %v", remove)
+	}
+	e.succeed(remove.GetJobId())
+	if left, _ := e.store.Volumes(t.Context(), e.app); len(left) != 0 || e.status() != jobs.StatusNotDeployed {
+		t.Fatalf("after removal: %v %s", left, e.status())
+	}
+	// Redeploy starts it again without the volume.
+	e.create("redeploy", "")
+	if got := e.offer().GetDeploy().GetRuntime().GetVolumes(); len(got) != 0 {
+		t.Fatalf("mounts: %v", got)
+	}
+}
+
+func TestExpiredRunningJobIsCancelledAndMissingImageReleased(t *testing.T) {
+	e := newEnv(t)
+	first := e.create("build", "")
+	e.succeed(e.offer().GetJobId())
+
+	e.create("redeploy", "")
+	job := e.offer().GetJobId()
+	e.must(e.d.Result(t.Context(), e.server, &agentv1.JobResult{
+		JobId: job, Outcome: agentv1.JobOutcome_JOB_OUTCOME_FAILED, ErrorCode: jobs.CodeNoImage,
+	}))
+	if e.get(first.ID).CanRollBackTo {
+		t.Fatal("the missing image is still offered")
+	}
+
+	e.create("build", "")
+	job = e.offer().GetJobId()
+	e.must(e.d.Accepted(t.Context(), e.server, job))
+	e.now = e.now.Add(jobs.DeployRunDeadline)
+	swept, err := e.d.Sweep(t.Context())
+	e.must(err)
+	if len(swept.Cancel) != 1 || swept.Cancel[0].ID.String() != job {
+		t.Fatalf("swept: %+v", swept)
+	}
+	reconciled, err := e.d.Reconcile(t.Context(), e.server, &agentv1.Hello{Jobs: []*agentv1.JobState{{JobId: job}}})
+	e.must(err)
+	if len(reconciled.Cancel) != 1 {
+		t.Fatalf("reconcile: %+v", reconciled)
 	}
 }

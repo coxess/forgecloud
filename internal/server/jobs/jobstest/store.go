@@ -52,8 +52,16 @@ func New() *Store {
 func (s *Store) Create(_ context.Context, c *jobs.Creation) error {
 	s.mu.Lock()
 	defer s.mu.Unlock()
-	if _, ok := s.Apps[c.Job.ApplicationID]; !ok && !c.AnyApplication {
-		return jobs.ErrNotFound
+	if !c.AnyApplication {
+		app, ok := s.Apps[c.Job.ApplicationID]
+		if !ok {
+			return jobs.ErrNotFound
+		}
+		if c.Check != nil {
+			if err := c.Check(app); err != nil {
+				return err
+			}
+		}
 	}
 	for _, j := range s.jobs {
 		if j.ApplicationID == c.Job.ApplicationID && j.Status.Open() {
@@ -121,8 +129,32 @@ func (s *Store) Update(_ context.Context, id uuid.UUID, change func(*jobs.Record
 			}
 		}
 	}
+	s.apply(r.Job.ApplicationID, effects)
 	s.Events = append(s.Events, effects.Events...)
 	return r, nil
+}
+
+func (s *Store) apply(id uuid.UUID, e jobs.Effects) {
+	app, ok := s.Apps[id]
+	if ok && e.Observed != "" {
+		app.ObservedStatus = e.Observed
+	}
+	if e.RemovedVolume.Valid {
+		app.ObservedStatus = jobs.StatusNotDeployed
+		s.AppVolumes[id] = slices.DeleteFunc(s.AppVolumes[id], func(v jobs.Volume) bool { return v.ID == e.RemovedVolume.UUID })
+	}
+	if ok {
+		s.Apps[id] = app
+	}
+	if e.RemovedData {
+		delete(s.AppVolumes, id)
+	}
+	for depID, d := range s.deployments {
+		if e.ReleaseImage != "" && d.ApplicationID == id && d.ImageID == e.ReleaseImage {
+			d.ImageRetained = false
+			s.deployments[depID] = d
+		}
+	}
 }
 
 // Job implements jobs.Store.
@@ -229,6 +261,51 @@ func (s *Store) Volumes(_ context.Context, id uuid.UUID) ([]jobs.Volume, error) 
 	defer s.mu.Unlock()
 	return s.AppVolumes[id], nil
 }
+
+// Volume implements jobs.Store.
+func (s *Store) Volume(_ context.Context, id uuid.UUID) (jobs.Volume, error) {
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	for _, volumes := range s.AppVolumes {
+		for _, v := range volumes {
+			if v.ID == id {
+				return v, nil
+			}
+		}
+	}
+	return jobs.Volume{}, jobs.ErrNotFound
+}
+
+// CreateVolume implements jobs.Store.
+func (s *Store) CreateVolume(_ context.Context, v jobs.Volume, events ...audit.Event) error {
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	for _, o := range s.AppVolumes[v.ApplicationID] {
+		if o.Name == v.Name || o.MountPath == v.MountPath {
+			return jobs.ErrVolumeExists
+		}
+	}
+	s.AppVolumes[v.ApplicationID] = append(s.AppVolumes[v.ApplicationID], v)
+	s.Events = append(s.Events, events...)
+	return nil
+}
+
+// LastAction implements jobs.Store.
+func (s *Store) LastAction(_ context.Context, id uuid.UUID) (jobs.Job, error) {
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	for i := len(s.order) - 1; i >= 0; i-- {
+		jobID := s.order[i]
+		j := s.jobs[jobID]
+		if j.ApplicationID == id && j.Type != jobs.Deploy && j.Type != jobs.RemoveApplication {
+			return j, nil
+		}
+	}
+	return jobs.Job{}, jobs.ErrNotFound
+}
+
+// RemovalsDue implements jobs.Store. The SQL store has the real rule.
+func (s *Store) RemovalsDue(context.Context, time.Time) ([]jobs.Removal, error) { return nil, nil }
 
 // RoutesGeneration implements jobs.Store.
 func (s *Store) RoutesGeneration(_ context.Context, id uuid.UUID) (int64, error) {

@@ -23,6 +23,9 @@ func (e *env) withDeployments(o *Options, box *secrets.Box) {
 		audit.NewRecorder(e.audit, slog.New(slog.DiscardHandler)), slog.New(slog.DiscardHandler), e.clock.Now)
 }
 
+// volumeID is the volume of the fixture application.
+var volumeID = uuid.New()
+
 // deployable makes the application of a fixture known to the job store and,
 // for operations on a deployment, queues one.
 func (e *env) deployable(admin string, f fixture, server uuid.UUID, operation string) uuid.UUID {
@@ -30,7 +33,15 @@ func (e *env) deployable(admin string, f fixture, server uuid.UUID, operation st
 	if f.application == uuid.Nil {
 		return uuid.Nil
 	}
-	e.queue.Apps[f.application] = jobs.App{ProjectID: f.project, ServerID: server}
+	app := jobs.App{ProjectID: f.project, ServerID: server}
+	switch operation {
+	case "StartApplication", "StopApplication", "RestartApplication":
+		app.ActiveDeploymentID, app.ObservedStatus = uuid.NullUUID{UUID: uuid.New(), Valid: true}, jobs.StatusRunning
+	case "DeleteVolume":
+		app.ObservedStatus = jobs.StatusStopped
+		e.queue.AppVolumes[f.application] = []jobs.Volume{{ID: volumeID, ApplicationID: f.application, Name: "data", MountPath: "/data"}}
+	}
+	e.queue.Apps[f.application] = app
 	if !strings.Contains(operation, "Deployment") || operation == "CreateDeployment" {
 		return uuid.Nil
 	}

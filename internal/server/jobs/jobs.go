@@ -32,7 +32,11 @@ type Type string
 // Job types.
 const (
 	Deploy            Type = "deploy"
+	Start             Type = "start"
+	Stop              Type = "stop"
+	Restart           Type = "restart"
 	RemoveApplication Type = "remove_application"
+	RemoveVolume      Type = "remove_volume"
 )
 
 // Status is the state of a job.
@@ -69,10 +73,18 @@ const (
 	Rollback = "rollback"
 )
 
-// Failure codes decided by the Control Plane.
+// Failure codes decided by the Control Plane, and those of agents it acts on.
 const (
 	CodeDeadline = "deadline_exceeded"
 	CodeLost     = "job_lost"
+	CodeNoImage  = "image_not_available"
+)
+
+// Observed statuses of an application.
+const (
+	StatusNotDeployed = "not_deployed"
+	StatusRunning     = "running"
+	StatusStopped     = "stopped"
 )
 
 var phaseRank = map[string]int{Queued: 0, Preparing: 1, Building: 2, Starting: 3, Verifying: 4, Routing: 5}
@@ -179,8 +191,20 @@ type App struct {
 
 // Volume is mounted into the containers of an application.
 type Volume struct {
-	ID        uuid.UUID
-	MountPath string
+	ID            uuid.UUID
+	ApplicationID uuid.UUID
+	Name          string
+	MountPath     string
+	CreatedAt     time.Time
+	// Deleting is set while a job removes it.
+	Deleting bool
+}
+
+// Removal is a removed application its server has not confirmed yet.
+type Removal struct {
+	ApplicationID uuid.UUID
+	ServerID      uuid.UUID
+	Params        []byte
 }
 
 // Record is a job with the deployment it carries out, if any.
@@ -194,7 +218,16 @@ type Effects struct {
 	// Activate makes the deployment the active one of its application, unless a
 	// newer one already is, and releases images that are no longer kept.
 	Activate bool
-	Events   []audit.Event
+	// Observed, if set, is the status a lifecycle action left the application in.
+	Observed string
+	// RemovedVolumes are gone from the server. The application then has no
+	// container.
+	RemovedVolume uuid.NullUUID
+	// RemovedData marks every volume of a removed application as gone.
+	RemovedData bool
+	// ReleaseImage, if set, is an image the server no longer has.
+	ReleaseImage string
+	Events       []audit.Event
 }
 
 // Idempotency remembers the answer to a creating request.
@@ -217,7 +250,10 @@ type Creation struct {
 	ExpiredBefore time.Time
 	// AnyApplication allows a job for a removed application.
 	AnyApplication bool
-	Events         []audit.Event
+	// Check, if set, sees the locked application and can refuse the job. It is
+	// not called with AnyApplication.
+	Check  func(App) error
+	Events []audit.Event
 }
 
 // Errors returned by a Store.
@@ -225,6 +261,7 @@ var (
 	ErrNotFound     = errors.New("jobs: not found")
 	ErrBusy         = errors.New("jobs: the application already has an active job")
 	ErrDuplicateKey = errors.New("jobs: idempotency key already used")
+	ErrVolumeExists = errors.New("jobs: volume name or path taken")
 )
 
 // Store persists jobs and deployments.
@@ -247,6 +284,15 @@ type Store interface {
 	// Role is the project role of a user, empty for none.
 	Role(ctx context.Context, projectID, userID uuid.UUID) (string, error)
 	Volumes(ctx context.Context, applicationID uuid.UUID) ([]Volume, error)
+	Volume(ctx context.Context, id uuid.UUID) (Volume, error)
+	// CreateVolume stores a volume and marks the application as changed. It
+	// returns ErrVolumeExists for a used name or path.
+	CreateVolume(ctx context.Context, v Volume, events ...audit.Event) error
+	// LastAction is the latest start, stop, restart or volume removal.
+	LastAction(ctx context.Context, applicationID uuid.UUID) (Job, error)
+	// RemovalsDue lists removals to repeat, leaving out those that ended or
+	// were requested after before.
+	RemovalsDue(ctx context.Context, before time.Time) ([]Removal, error)
 	RoutesGeneration(ctx context.Context, serverID uuid.UUID) (int64, error)
 	// SetObserved records the status of the active container of an application.
 	SetObserved(ctx context.Context, serverID, applicationID, deploymentID uuid.UUID, status string, now time.Time) error

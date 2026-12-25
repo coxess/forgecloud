@@ -362,6 +362,12 @@ func TestEveryOperationByRole(t *testing.T) {
 		"GetDeployment":         {401, 404, 200, 200},
 		"CancelDeployment":      {401, 404, 200, 200},
 		"GetDeploymentLogs":     {401, 404, 200, 200},
+		"StartApplication":      {401, 404, 202, 202},
+		"StopApplication":       {401, 404, 202, 202},
+		"RestartApplication":    {401, 404, 202, 202},
+		"ListVolumes":           {401, 404, 200, 200},
+		"CreateVolume":          {401, 404, 201, 201},
+		"DeleteVolume":          {401, 404, 403, 202},
 	}
 	spec, err := apiv1.GetSpec()
 	if err != nil {
@@ -518,7 +524,7 @@ func TestServerLifecycle(t *testing.T) {
 	e := newEnv(t)
 	admin, adminID := e.signIn("admin@example.com", authz.Admin)
 	created := e.createServer(admin, "fra-1")
-	if created.Server.Status != apiv1.Pending || *created.Server.PublicIpv4 != "203.0.113.10" || created.Server.PublicIpv6 != nil ||
+	if created.Server.Status != apiv1.ServerStatusPending || *created.Server.PublicIpv4 != "203.0.113.10" || created.Server.PublicIpv6 != nil ||
 		created.Server.AgentVersion != nil || created.Server.Metrics != nil || created.Server.LastSeenAt != nil {
 		t.Errorf("server = %+v", created.Server)
 	}
@@ -566,7 +572,7 @@ func TestServerLifecycle(t *testing.T) {
 		t.Fatal(err)
 	}
 	details := decode[apiv1.Server](t, e.do(request{method: "GET", path: "/api/v1/servers/" + id, cookie: admin}))
-	if details.Status != apiv1.Online || details.Metrics == nil || details.Metrics.CpuPercent != 25 || details.LastSeenAt == nil {
+	if details.Status != apiv1.ServerStatusOnline || details.Metrics == nil || details.Metrics.CpuPercent != 25 || details.LastSeenAt == nil {
 		t.Errorf("details = %+v", details)
 	}
 	e.clock.Advance(time.Minute)
@@ -581,7 +587,7 @@ func TestServerLifecycle(t *testing.T) {
 		t.Errorf("delete in use: %d %s", busy.Code, busy.Body)
 	}
 	revoked := decode[apiv1.Server](t, e.do(request{method: "POST", path: "/api/v1/servers/" + second.Server.Id.String() + "/revoke", cookie: admin}))
-	if revoked.Status != apiv1.Revoked {
+	if revoked.Status != apiv1.ServerStatusRevoked {
 		t.Errorf("revoked = %+v", revoked)
 	}
 	renewed := e.do(request{method: "POST", path: "/api/v1/servers/" + second.Server.Id.String() + "/enrollment-tokens", cookie: admin})

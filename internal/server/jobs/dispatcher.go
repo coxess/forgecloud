@@ -175,6 +175,14 @@ func (d *Dispatcher) Result(ctx context.Context, serverID uuid.UUID, m *agentv1.
 		var effects Effects
 		now := d.now()
 		late := !r.Job.Status.Open()
+		if r.Job.Type != Deploy {
+			if late {
+				return Effects{}, errUnchanged
+			}
+			if err := lightEffects(r.Job, m.GetOutcome(), &effects); err != nil {
+				return Effects{}, err
+			}
+		}
 		if late && (r.Job.Status != Failed || (r.Job.ErrorCode != CodeDeadline && r.Job.ErrorCode != CodeLost) ||
 			m.GetOutcome() != agentv1.JobOutcome_JOB_OUTCOME_SUCCEEDED || r.Deployment == nil || r.Deployment.ImageRetained) {
 			return Effects{}, errUnchanged
@@ -206,10 +214,39 @@ func (d *Dispatcher) Result(ctx context.Context, serverID uuid.UUID, m *agentv1.
 				code = "internal_error"
 			}
 			Finish(r, Failed, code, Clean(m.GetErrorMessage(), 2000), now)
+			if code == CodeNoImage && r.Deployment != nil {
+				effects.ReleaseImage = r.Deployment.ImageID
+			}
 		}
 		return effects, nil
 	})
 	return err
+}
+
+// lightEffects adds what a successful job without a deployment changes.
+func lightEffects(job Job, outcome agentv1.JobOutcome, effects *Effects) error {
+	if outcome != agentv1.JobOutcome_JOB_OUTCOME_SUCCEEDED {
+		return nil
+	}
+	switch job.Type {
+	case Start, Restart:
+		effects.Observed = StatusRunning
+	case Stop:
+		effects.Observed = StatusStopped
+	case RemoveVolume:
+		var p VolumeParams
+		if err := json.Unmarshal(job.Params, &p); err != nil {
+			return fmt.Errorf("read job parameters: %w", err)
+		}
+		effects.RemovedVolume = uuid.NullUUID{UUID: p.VolumeID, Valid: true}
+	case RemoveApplication:
+		var p RemoveParams
+		if err := json.Unmarshal(job.Params, &p); err != nil {
+			return fmt.Errorf("read job parameters: %w", err)
+		}
+		effects.RemovedData = p.DeleteVolumes
+	}
+	return nil
 }
 
 // Reconciliation is what a server must be told after Hello.
@@ -275,7 +312,8 @@ func (d *Dispatcher) Reconcile(ctx context.Context, serverID uuid.UUID, hello *a
 		if err != nil {
 			return out, fmt.Errorf("read job: %w", err)
 		}
-		if record.Job.ServerID == serverID && record.Job.Status == Cancelled {
+		if record.Job.ServerID == serverID && (record.Job.Status == Cancelled ||
+			record.Job.Status == Failed && record.Job.ErrorCode == CodeDeadline) {
 			out.Cancel = append(out.Cancel, id.String())
 		}
 	}
@@ -306,25 +344,66 @@ func (d *Dispatcher) Observed(ctx context.Context, serverID uuid.UUID, container
 	return nil
 }
 
-// Sweep fails jobs past their deadline.
-func (d *Dispatcher) Sweep(ctx context.Context) error {
+// RemovalRetry is how long a failed removal waits before the next attempt.
+const RemovalRetry = time.Minute
+
+// Swept is what agents must be told after a sweep.
+type Swept struct {
+	// Cancel are jobs an agent took that ran past their deadline.
+	Cancel []Job
+	// Wake are servers with new jobs.
+	Wake []uuid.UUID
+}
+
+// Sweep fails jobs past their deadline and repeats unconfirmed removals.
+func (d *Dispatcher) Sweep(ctx context.Context) (Swept, error) {
+	var out Swept
 	ids, err := d.store.Expired(ctx, d.now())
 	if err != nil {
-		return fmt.Errorf("list expired jobs: %w", err)
+		return out, fmt.Errorf("list expired jobs: %w", err)
 	}
 	var errs []error
 	for _, id := range ids {
-		_, err := d.update(ctx, id, func(r *Record) (Effects, error) {
+		var expired Job
+		var taken bool
+		stored, err := d.update(ctx, id, func(r *Record) (Effects, error) {
 			now := d.now()
 			if !r.Job.Status.Open() || r.Job.NotAfter.After(now) {
 				return Effects{}, errUnchanged
 			}
+			taken = r.Job.Status != Pending
 			Finish(r, Failed, CodeDeadline, "The job did not finish in time.", now)
+			expired = r.Job
 			return Effects{}, nil
 		})
+		if stored && taken {
+			out.Cancel = append(out.Cancel, expired)
+		}
 		errs = append(errs, err)
 	}
-	return errors.Join(errs...)
+
+	now := d.now()
+	removals, err := d.store.RemovalsDue(ctx, now.Add(-RemovalRetry))
+	if err != nil {
+		return out, errors.Join(append(errs, fmt.Errorf("list removals: %w", err))...)
+	}
+	for _, r := range removals {
+		err := d.store.Create(ctx, &Creation{
+			AnyApplication: true,
+			Job: Job{
+				ID: uuid.Must(uuid.NewV7()), ServerID: r.ServerID, ApplicationID: r.ApplicationID,
+				Type: RemoveApplication, Status: Pending, Params: r.Params, NotAfter: now.Add(LightDeadline), CreatedAt: now,
+			},
+		})
+		switch {
+		case errors.Is(err, ErrBusy):
+		case err != nil:
+			errs = append(errs, fmt.Errorf("repeat removal: %w", err))
+		default:
+			out.Wake = append(out.Wake, r.ServerID)
+		}
+	}
+	return out, errors.Join(errs...)
 }
 
 // Offers returns the job offers that are due for a connected server and marks
@@ -390,6 +469,11 @@ func due(job Job, now time.Time) bool {
 		(job.Status == Dispatched && job.DispatchedAt != nil && now.Sub(*job.DispatchedAt) >= ReofferAfter)
 }
 
+// VolumeParams are the parameters of a remove_volume job.
+type VolumeParams struct {
+	VolumeID uuid.UUID `json:"volume_id"`
+}
+
 // RemoveParams are the parameters of a remove_application job.
 type RemoveParams struct {
 	DeleteVolumes bool        `json:"delete_volumes"`
@@ -419,6 +503,20 @@ func (d *Dispatcher) offer(ctx context.Context, r Record) (*agentv1.JobOffer, er
 			spec.VolumeIds = append(spec.VolumeIds, id.String())
 		}
 		offer.Spec = &agentv1.JobOffer_RemoveApplication{RemoveApplication: spec}
+	case Start:
+		offer.Spec = &agentv1.JobOffer_Start{Start: &agentv1.StartSpec{ApplicationId: r.Job.ApplicationID.String()}}
+	case Stop:
+		offer.Spec = &agentv1.JobOffer_Stop{Stop: &agentv1.StopSpec{ApplicationId: r.Job.ApplicationID.String()}}
+	case Restart:
+		offer.Spec = &agentv1.JobOffer_Restart{Restart: &agentv1.RestartSpec{ApplicationId: r.Job.ApplicationID.String()}}
+	case RemoveVolume:
+		var p VolumeParams
+		if err := json.Unmarshal(r.Job.Params, &p); err != nil {
+			return nil, fmt.Errorf("read job parameters: %w", err)
+		}
+		offer.Spec = &agentv1.JobOffer_RemoveVolume{RemoveVolume: &agentv1.RemoveVolumeSpec{
+			ApplicationId: r.Job.ApplicationID.String(), VolumeId: p.VolumeID.String(),
+		}}
 	default:
 		return nil, fmt.Errorf("job type %q is not supported", r.Job.Type)
 	}

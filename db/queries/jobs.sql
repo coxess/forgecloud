@@ -1,5 +1,5 @@
 -- name: LockJobApplication :one
-SELECT server_id, project_id FROM applications WHERE id = @id AND deleted_at IS NULL FOR UPDATE;
+SELECT server_id, project_id, active_deployment_id, observed_status FROM applications WHERE id = @id AND deleted_at IS NULL FOR UPDATE;
 
 -- name: LockApplicationOfJob :exec
 -- Taken before the job is locked, in the order creating a job locks them.
@@ -37,8 +37,51 @@ SELECT routes_generation FROM servers WHERE id = @id;
 UPDATE applications SET observed_status = @observed_status, observed_at = @now::timestamptz
 WHERE id = @id AND server_id = @server_id AND active_deployment_id = @deployment_id AND deleted_at IS NULL;
 
--- name: ListJobVolumes :many
-SELECT id, mount_path FROM volumes WHERE application_id = @application_id AND deleted_at IS NULL ORDER BY id;
 
 -- name: GetDeploymentJob :one
 SELECT * FROM jobs WHERE deployment_id = @deployment_id;
+
+-- name: SetActionStatus :exec
+-- The outcome of a start, stop or restart, until the next heartbeat.
+UPDATE applications SET observed_status = @observed_status, observed_at = @now::timestamptz
+WHERE id = @id AND active_deployment_id IS NOT NULL AND observed_status <> 'not_deployed' AND deleted_at IS NULL;
+
+-- name: SetNotDeployed :exec
+UPDATE applications SET observed_status = 'not_deployed', observed_at = @now::timestamptz WHERE id = @id;
+
+-- name: GetLastAction :one
+SELECT * FROM jobs WHERE application_id = @application_id AND type IN ('start', 'stop', 'restart', 'remove_volume')
+ORDER BY created_at DESC, id DESC LIMIT 1;
+
+-- name: ListRemovalsDue :many
+-- Removed applications whose server has not confirmed the removal. The
+-- parameters of an earlier attempt are repeated.
+SELECT a.id, a.server_id, COALESCE(last.params, '{}'::jsonb)::jsonb AS params
+FROM applications a
+JOIN servers s ON s.id = a.server_id AND s.status = 'online'
+LEFT JOIN LATERAL (SELECT j.params, j.finished_at FROM jobs j
+  WHERE j.application_id = a.id AND j.type = 'remove_application' ORDER BY j.created_at DESC, j.id DESC LIMIT 1) last ON true
+WHERE a.deleted_at <= @before::timestamptz
+  AND NOT EXISTS (SELECT 1 FROM jobs j WHERE j.application_id = a.id AND
+    (j.status IN ('pending', 'dispatched', 'running') OR (j.type = 'remove_application' AND j.status = 'succeeded')))
+  AND (last.finished_at IS NULL OR last.finished_at <= @before::timestamptz)
+ORDER BY a.deleted_at
+LIMIT 100;
+
+-- name: ListVolumes :many
+SELECT sqlc.embed(v), EXISTS (SELECT 1 FROM jobs j WHERE j.application_id = v.application_id AND j.type = 'remove_volume'
+  AND j.status IN ('pending', 'dispatched', 'running') AND j.params->>'volume_id' = v.id::text) AS deleting
+FROM volumes v WHERE v.application_id = @application_id AND v.deleted_at IS NULL ORDER BY v.name;
+
+-- name: GetVolume :one
+SELECT * FROM volumes WHERE id = @id AND deleted_at IS NULL;
+
+-- name: InsertVolume :exec
+INSERT INTO volumes (id, application_id, name, mount_path, created_at)
+VALUES (@id, @application_id, @name, @mount_path, @created_at);
+
+-- name: SoftDeleteVolume :exec
+UPDATE volumes SET deleted_at = @now::timestamptz WHERE id = @id AND application_id = @application_id AND deleted_at IS NULL;
+
+-- name: SoftDeleteApplicationVolumes :exec
+UPDATE volumes SET deleted_at = @now::timestamptz WHERE application_id = @application_id AND deleted_at IS NULL;

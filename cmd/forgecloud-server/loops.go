@@ -9,6 +9,7 @@ import (
 	"time"
 
 	"github.com/coxess/forgecloud/internal/server/audit"
+	"github.com/coxess/forgecloud/internal/server/deployments"
 	"github.com/coxess/forgecloud/internal/server/domains"
 	"github.com/coxess/forgecloud/internal/server/identity"
 	"github.com/coxess/forgecloud/internal/server/jobs"
@@ -45,9 +46,18 @@ func maintenance(fleet *servers.Service, identities *identity.Service, samples *
 }
 
 // jobLoops expire overdue jobs and forget old idempotency keys.
-func jobLoops(dispatcher *jobs.Dispatcher, store jobs.Store, now func() time.Time) []loop {
+func jobLoops(dispatcher *jobs.Dispatcher, store jobs.Store, agents deployments.Agents, now func() time.Time) []loop {
 	return []loop{
-		{name: "job deadlines", first: jobs.SweepInterval, every: jobs.SweepInterval, work: dispatcher.Sweep},
+		{name: "job deadlines", first: jobs.SweepInterval, every: jobs.SweepInterval, work: func(ctx context.Context) error {
+			swept, err := dispatcher.Sweep(ctx)
+			for _, job := range swept.Cancel {
+				agents.Cancel(job.ServerID, job.ID)
+			}
+			for _, server := range swept.Wake {
+				agents.Wake(server)
+			}
+			return err
+		}},
 		{name: "idempotency keys", first: time.Minute, every: time.Hour, work: func(ctx context.Context) error {
 			return store.PurgeIdempotency(ctx, now().Add(-24*time.Hour))
 		}},

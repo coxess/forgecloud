@@ -3,6 +3,7 @@ package jobs_test
 import (
 	"context"
 	"errors"
+	"fmt"
 	"sync"
 	"testing"
 	"time"
@@ -82,7 +83,7 @@ func (f *fixture) succeed(c *jobs.Creation) {
 	f.t.Helper()
 	_, err := f.store.Update(f.t.Context(), c.Job.ID, func(r *jobs.Record) (jobs.Effects, error) {
 		jobs.Finish(r, jobs.Succeeded, "", "", f.now)
-		r.Deployment.ImageID, r.Deployment.ImageRetained = "img", true
+		r.Deployment.ImageID, r.Deployment.ImageRetained = fmt.Sprintf("img%d", r.Deployment.Number), true
 		return jobs.Effects{Activate: true, Events: f.event()}, nil
 	})
 	if err != nil {
@@ -145,7 +146,7 @@ func TestCreateAndRead(t *testing.T) {
 	}
 	volume := newID()
 	f.exec("INSERT INTO volumes (id, application_id, name, mount_path) VALUES ($1, $2, 'data', '/data')", volume, f.application)
-	if v, err := f.store.Volumes(ctx, f.application); err != nil || len(v) != 1 || v[0] != (jobs.Volume{ID: volume, MountPath: "/data"}) {
+	if v, err := f.store.Volumes(ctx, f.application); err != nil || len(v) != 1 || v[0].ID != volume || v[0].MountPath != "/data" || v[0].Deleting {
 		t.Errorf("volumes %v, %v", v, err)
 	}
 	if g, err := f.store.RoutesGeneration(ctx, f.server); err != nil || g != 0 {
@@ -408,5 +409,117 @@ func TestActivateWhileCreating(t *testing.T) {
 	}
 	if err := <-finished; err != nil {
 		t.Errorf("finish: %v", err)
+	}
+}
+
+// finish ends a job without a deployment with the given effects.
+func (f *fixture) finish(c *jobs.Creation, status jobs.Status, effects jobs.Effects) {
+	f.t.Helper()
+	_, err := f.store.Update(f.t.Context(), c.Job.ID, func(r *jobs.Record) (jobs.Effects, error) {
+		jobs.Finish(r, status, "", "", f.now)
+		return effects, nil
+	})
+	if err != nil {
+		f.t.Fatal(err)
+	}
+}
+
+func (f *fixture) light(kind jobs.Type, params string) *jobs.Creation {
+	f.t.Helper()
+	c := &jobs.Creation{Job: jobs.Job{ID: newID(), ServerID: f.server, ApplicationID: f.application, Type: kind,
+		Status: jobs.Pending, Params: []byte(params), NotAfter: f.now.Add(time.Minute), CreatedAt: time.Now()}}
+	if err := f.store.Create(f.t.Context(), c); err != nil {
+		f.t.Fatal(err)
+	}
+	return c
+}
+
+func TestVolumesAndActions(t *testing.T) {
+	f := newFixture(t)
+	ctx := t.Context()
+	v := jobs.Volume{ID: newID(), ApplicationID: f.application, Name: "data", MountPath: "/data", CreatedAt: f.now}
+	if err := f.store.CreateVolume(ctx, v, f.event()...); err != nil {
+		t.Fatal(err)
+	}
+	for _, clash := range []jobs.Volume{{ID: newID(), ApplicationID: f.application, Name: "data", MountPath: "/b"},
+		{ID: newID(), ApplicationID: f.application, Name: "b", MountPath: "/data"}} {
+		if err := f.store.CreateVolume(ctx, clash); !errors.Is(err, jobs.ErrVolumeExists) {
+			t.Errorf("clash: %v", err)
+		}
+	}
+
+	if _, err := f.store.LastAction(ctx, f.application); !errors.Is(err, jobs.ErrNotFound) {
+		t.Errorf("last action: %v", err)
+	}
+	refused := errors.New("refused")
+	err := f.store.Create(ctx, &jobs.Creation{
+		Job:   jobs.Job{ID: newID(), ServerID: f.server, ApplicationID: f.application, Type: jobs.Stop, NotAfter: f.now, CreatedAt: f.now},
+		Check: func(a jobs.App) error { return refused },
+	})
+	if !errors.Is(err, refused) || f.count("jobs") != 0 {
+		t.Fatalf("check: %v", err)
+	}
+
+	f.succeed(f.create(f.application))
+	f.finish(f.light(jobs.Stop, "{}"), jobs.Succeeded, jobs.Effects{Observed: jobs.StatusStopped})
+	if app, err := f.store.App(ctx, f.application); err != nil || app.ObservedStatus != jobs.StatusStopped {
+		t.Fatalf("stopped: %+v %v", app, err)
+	}
+
+	remove := f.light(jobs.RemoveVolume, `{"volume_id":"`+v.ID.String()+`"}`)
+	if list, err := f.store.Volumes(ctx, f.application); err != nil || len(list) != 1 || !list[0].Deleting {
+		t.Fatalf("deleting: %+v %v", list, err)
+	}
+	f.finish(remove, jobs.Succeeded, jobs.Effects{RemovedVolume: uuid.NullUUID{UUID: v.ID, Valid: true}})
+	if _, err := f.store.Volume(ctx, v.ID); !errors.Is(err, jobs.ErrNotFound) {
+		t.Errorf("volume: %v", err)
+	}
+	app, err := f.store.App(ctx, f.application)
+	if err != nil || app.ObservedStatus != jobs.StatusNotDeployed || !app.ActiveDeploymentID.Valid {
+		t.Fatalf("after removal: %+v %v", app, err)
+	}
+	if last, err := f.store.LastAction(ctx, f.application); err != nil || last.ID != remove.Job.ID {
+		t.Errorf("last action: %+v %v", last, err)
+	}
+}
+
+func TestRemovalsDueAndImageRelease(t *testing.T) {
+	f := newFixture(t)
+	ctx := t.Context()
+	c := f.create(f.application)
+	f.succeed(c)
+	f.finish(f.light(jobs.Restart, "{}"), jobs.Succeeded, jobs.Effects{ReleaseImage: "img1"})
+	if info, err := f.store.Deployment(ctx, c.Deployment.ID); err != nil || info.ImageRetained {
+		t.Fatalf("released: %v %v", info.ImageRetained, err)
+	}
+
+	f.exec("UPDATE applications SET deleted_at = $2 WHERE id = $1", f.application, f.now)
+	due := func(before time.Time) []jobs.Removal {
+		t.Helper()
+		list, err := f.store.RemovalsDue(ctx, before)
+		if err != nil {
+			t.Fatal(err)
+		}
+		return list
+	}
+	later := f.now.Add(time.Hour)
+	if got := due(later); len(got) != 1 || got[0].ApplicationID != f.application {
+		t.Fatalf("without any job: %+v", got)
+	}
+	attempt := &jobs.Creation{AnyApplication: true, Job: jobs.Job{ID: newID(), ServerID: f.server, ApplicationID: f.application,
+		Type: jobs.RemoveApplication, Params: []byte(`{"delete_volumes": true}`), NotAfter: later, CreatedAt: f.now}}
+	if err := f.store.Create(ctx, attempt); err != nil {
+		t.Fatal(err)
+	}
+	if got := due(later); len(got) != 0 {
+		t.Fatalf("while open: %+v", got)
+	}
+	f.finish(attempt, jobs.Failed, jobs.Effects{})
+	if got := due(later); len(got) != 1 || string(got[0].Params) != `{"delete_volumes": true}` {
+		t.Fatalf("after failure: %+v", got)
+	}
+	f.exec("UPDATE jobs SET status = 'succeeded' WHERE id = $1", attempt.Job.ID)
+	if got := due(later); len(got) != 0 {
+		t.Fatalf("confirmed: %+v", got)
 	}
 }

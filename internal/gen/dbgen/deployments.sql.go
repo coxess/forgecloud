@@ -349,15 +349,31 @@ func (q *Queries) PurgeIdempotencyKeys(ctx context.Context, before time.Time) er
 	return err
 }
 
+const releaseImage = `-- name: ReleaseImage :exec
+UPDATE deployments SET image_retained = false
+WHERE application_id = $1 AND image_id = $2
+`
+
+type ReleaseImageParams struct {
+	ApplicationID uuid.UUID
+	ImageID       *string
+}
+
+func (q *Queries) ReleaseImage(ctx context.Context, arg ReleaseImageParams) error {
+	_, err := q.db.Exec(ctx, releaseImage, arg.ApplicationID, arg.ImageID)
+	return err
+}
+
 const releaseOldImages = `-- name: ReleaseOldImages :exec
 UPDATE deployments SET image_retained = false
 WHERE deployments.application_id = $1 AND image_retained
-  AND deployments.id NOT IN (SELECT k.id FROM deployments k WHERE k.application_id = $1
-    AND k.status = 'succeeded' ORDER BY k.number DESC LIMIT 5)
-  AND deployments.id NOT IN (SELECT ap.active_deployment_id FROM applications ap
-    WHERE ap.id = $1 AND ap.active_deployment_id IS NOT NULL)
+  AND deployments.image_id NOT IN (SELECT k.image_id FROM deployments k WHERE k.application_id = $1
+    AND k.status = 'succeeded' AND k.image_id IS NOT NULL GROUP BY k.image_id ORDER BY max(k.number) DESC LIMIT 5)
+  AND deployments.image_id IS DISTINCT FROM (SELECT act.image_id FROM applications ap
+    JOIN deployments act ON act.id = ap.active_deployment_id WHERE ap.id = $1)
 `
 
+// The agent keeps the active image and the 5 most recent successful images.
 func (q *Queries) ReleaseOldImages(ctx context.Context, applicationID uuid.UUID) error {
 	_, err := q.db.Exec(ctx, releaseOldImages, applicationID)
 	return err
