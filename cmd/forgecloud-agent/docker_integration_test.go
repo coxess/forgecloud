@@ -263,6 +263,7 @@ func TestAgentSurvivesFailures(t *testing.T) {
 	}
 	const serve = "{ sleep 5; exec httpd -f -p $PORT -h /www; }"
 	v1, v2, silent := image("v1", serve), image("v2", serve), image("bad", "sleep 600")
+	crashes := image("crash", "echo half-written > /data/crash; exit 3")
 
 	const (
 		preparing = agentv1.DeploymentPhase_DEPLOYMENT_PHASE_PREPARING
@@ -352,6 +353,18 @@ func TestAgentSurvivesFailures(t *testing.T) {
 	}
 	h.serving(active)
 	intact()
+	// Versions that fail by themselves, after the old one was stopped for them.
+	unhealthy := deployment("unhealthy", silent)
+	unhealthy.GetDeploy().Runtime.HealthTimeoutSeconds = 6
+	for code, offer := range map[string]*agentv1.JobOffer{
+		"container_exited": deployment("crash", crashes), "health_check_timeout": unhealthy,
+	} {
+		if r := h.result(h.offer(offer)); r.GetErrorCode() != code {
+			t.Fatal("want", code)
+		}
+		h.serving(active)
+		intact()
+	}
 	late := deployment("late", silent)
 	late.NotAfter = timestamppb.New(time.Now().Add(8 * time.Second))
 	if r := h.result(h.offer(late)); r.GetErrorCode() != "deadline_exceeded" {

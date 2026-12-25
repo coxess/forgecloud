@@ -257,13 +257,13 @@ func TestMilestone1(t *testing.T) {
 		c.running(app, first)
 	}
 
-	surviveServerKills(t, c, app, func(down time.Duration) {
+	surviveOutages(t, c, app, first, func(down time.Duration) {
 		t.Helper()
 		kill()
 		time.Sleep(down)
 		kill = serve(t, env, server)
 		ready()
-	}, serving)
+	}, page)
 }
 
 // client calls the API with the session cookie.
