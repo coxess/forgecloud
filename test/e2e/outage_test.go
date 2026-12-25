@@ -35,7 +35,7 @@ func surviveServerKills(t *testing.T, c *client, app string, restart func(down t
 		serving()
 		// Caddy and the new version: no old, half-started or build container.
 		eventually(t, time.Minute, "only the new container is left", func() (bool, any) {
-			got := strings.Fields(output(t, nil, "docker", "ps", "-a", "--format", "{{.Names}}"))
+			got := strings.Fields(output(t, nil, "docker", "ps", "-a", "--filter", "label=forgecloud.managed=true", "--format", "{{.Names}}"))
 			slices.Sort(got)
 			return slices.Equal(got, []string{"fc-" + id, "forgecloud-caddy"}), got
 		})
