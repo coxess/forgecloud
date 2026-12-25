@@ -83,19 +83,23 @@ func TestMilestone1(t *testing.T) {
 	run(t, env, server, "migrate")
 	run(t, env, server, "admin", "create-ca")
 	token := lastLine(output(t, env, server, "admin", "create-bootstrap-token"))
-	serve(t, env, server)
+	kill := serve(t, env, server)
 
 	c := &client{t: t, http: &http.Client{Timeout: 30 * time.Second, Transport: &http.Transport{
 		TLSClientConfig: &tls.Config{RootCAs: roots},
 	}}}
-	eventually(t, time.Minute, "the Control Plane is ready", func() (bool, any) {
-		res, err := c.http.Get(public + "/readyz")
-		if err != nil {
-			return false, err
-		}
-		_ = res.Body.Close()
-		return res.StatusCode == http.StatusOK, res.Status
-	})
+	ready := func() {
+		t.Helper()
+		eventually(t, time.Minute, "the Control Plane is ready", func() (bool, any) {
+			res, err := c.http.Get(public + "/readyz")
+			if err != nil {
+				return false, err
+			}
+			_ = res.Body.Close()
+			return res.StatusCode == http.StatusOK, res.Status
+		})
+	}
+	ready()
 
 	// Step 1: the user logs in.
 	const email, password = "admin@example.com", "a long end to end passphrase"
@@ -252,6 +256,14 @@ func TestMilestone1(t *testing.T) {
 		serving()
 		c.running(app, first)
 	}
+
+	surviveServerKills(t, c, app, func(down time.Duration) {
+		t.Helper()
+		kill()
+		time.Sleep(down)
+		kill = serve(t, env, server)
+		ready()
+	}, serving)
 }
 
 // client calls the API with the session cookie.
@@ -552,8 +564,9 @@ func trust(t *testing.T, name string, certificate []byte) {
 	run(t, nil, "update-ca-certificates")
 }
 
-// serve runs the Control Plane until the test ends and then prints its log.
-func serve(t *testing.T, env []string, server string) {
+// serve runs the Control Plane until the test ends, or until the returned
+// function kills it, and prints its log if the test failed.
+func serve(t *testing.T, env []string, server string) (kill func()) {
 	t.Helper()
 	var mu sync.Mutex
 	var log bytes.Buffer
@@ -575,6 +588,10 @@ func serve(t *testing.T, env []string, server string) {
 			t.Logf("server log:\n%s", log.String())
 		}
 	})
+	return func() {
+		_ = cmd.Process.Kill()
+		_ = cmd.Wait()
+	}
 }
 
 type writerFunc func([]byte) (int, error)
