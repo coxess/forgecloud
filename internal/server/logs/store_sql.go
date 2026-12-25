@@ -33,6 +33,14 @@ func (s *SQLStore) Append(ctx context.Context, id uuid.UUID, lines []Line, limit
 		total, truncated := size.LogBytes, false
 		for _, l := range lines {
 			if total+int64(len(l.Content)) > limit {
+				// A line sent again is counted already and truncates nothing.
+				stored, err := q.HasDeploymentLog(ctx, dbgen.HasDeploymentLogParams{DeploymentID: id, Seq: l.Seq})
+				if err != nil {
+					return err
+				}
+				if stored {
+					continue
+				}
 				truncated = true
 				break
 			}

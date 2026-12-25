@@ -1,6 +1,10 @@
 -- name: LockJobApplication :one
 SELECT server_id, project_id FROM applications WHERE id = @id AND deleted_at IS NULL FOR UPDATE;
 
+-- name: LockApplicationOfJob :exec
+-- Taken before the job is locked, in the order creating a job locks them.
+SELECT id FROM applications WHERE id = (SELECT j.application_id FROM jobs j WHERE j.id = @job_id) FOR NO KEY UPDATE;
+
 -- name: InsertJob :exec
 INSERT INTO jobs (id, server_id, application_id, deployment_id, type, status, params, not_after, requested_by, created_at)
 VALUES (@id, @server_id, @application_id, @deployment_id, @type, 'pending', @params, @not_after, @requested_by, @created_at);

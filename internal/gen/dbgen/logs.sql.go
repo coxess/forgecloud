@@ -12,6 +12,22 @@ import (
 	"github.com/google/uuid"
 )
 
+const hasDeploymentLog = `-- name: HasDeploymentLog :one
+SELECT EXISTS (SELECT 1 FROM deployment_logs WHERE deployment_id = $1 AND seq = $2)
+`
+
+type HasDeploymentLogParams struct {
+	DeploymentID uuid.UUID
+	Seq          int64
+}
+
+func (q *Queries) HasDeploymentLog(ctx context.Context, arg HasDeploymentLogParams) (bool, error) {
+	row := q.db.QueryRow(ctx, hasDeploymentLog, arg.DeploymentID, arg.Seq)
+	var exists bool
+	err := row.Scan(&exists)
+	return exists, err
+}
+
 const insertDeploymentLog = `-- name: InsertDeploymentLog :execrows
 INSERT INTO deployment_logs (deployment_id, seq, stream, phase, logged_at, content)
 VALUES ($1, $2, $3, $4, $5, $6)

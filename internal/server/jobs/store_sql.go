@@ -98,6 +98,11 @@ func (s *SQLStore) Update(ctx context.Context, jobID uuid.UUID, change func(*Rec
 	var record Record
 	err := pgx.BeginFunc(ctx, s.pool, func(tx pgx.Tx) error {
 		q := dbgen.New(tx)
+		// Activating writes the application, which a concurrent Create holds
+		// while it waits for this job. Locking it first avoids a deadlock.
+		if err := q.LockApplicationOfJob(ctx, jobID); err != nil {
+			return err
+		}
 		row, err := q.LockJob(ctx, jobID)
 		if err != nil {
 			return notFound(err)

@@ -268,14 +268,18 @@ func (s *Store) Append(_ context.Context, id uuid.UUID, lines []logs.Line, limit
 		total += int64(len(l.Content))
 	}
 	for _, l := range lines {
-		if s.truncated[id] || total+int64(len(l.Content)) > limit {
+		if s.truncated[id] {
+			break
+		}
+		if slices.ContainsFunc(s.lines[id], func(o logs.Line) bool { return o.Seq == l.Seq }) {
+			continue
+		}
+		if total+int64(len(l.Content)) > limit {
 			s.truncated[id] = true
 			break
 		}
-		if !slices.ContainsFunc(s.lines[id], func(o logs.Line) bool { return o.Seq == l.Seq }) {
-			s.lines[id] = append(s.lines[id], l)
-			total += int64(len(l.Content))
-		}
+		s.lines[id] = append(s.lines[id], l)
+		total += int64(len(l.Content))
 	}
 	slices.SortFunc(s.lines[id], func(a, b logs.Line) int { return int(a.Seq - b.Seq) })
 	return nil

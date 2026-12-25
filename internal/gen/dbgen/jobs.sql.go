@@ -250,6 +250,16 @@ func (q *Queries) ListOpenServerJobs(ctx context.Context, serverID uuid.UUID) ([
 	return items, nil
 }
 
+const lockApplicationOfJob = `-- name: LockApplicationOfJob :exec
+SELECT id FROM applications WHERE id = (SELECT j.application_id FROM jobs j WHERE j.id = $1) FOR NO KEY UPDATE
+`
+
+// Taken before the job is locked, in the order creating a job locks them.
+func (q *Queries) LockApplicationOfJob(ctx context.Context, jobID uuid.UUID) error {
+	_, err := q.db.Exec(ctx, lockApplicationOfJob, jobID)
+	return err
+}
+
 const lockJob = `-- name: LockJob :one
 SELECT id, server_id, application_id, deployment_id, type, status, params, offer_count, cancel_requested_at, not_after, error_code, error_message, requested_by, created_at, dispatched_at, started_at, finished_at FROM jobs WHERE id = $1 FOR UPDATE
 `
