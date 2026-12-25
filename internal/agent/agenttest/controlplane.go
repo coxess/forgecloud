@@ -429,6 +429,31 @@ func (a *agents) RenewCertificate(ctx context.Context, req *agentv1.RenewRequest
 	return &agentv1.RenewResponse{CertificateDer: certDER, CaBundleDer: bundle, NotAfter: timestamppb.New(notAfter)}, nil
 }
 
+// UploadLogs acknowledges every batch.
+func (a *agents) UploadLogs(stream grpc.BidiStreamingServer[agentv1.LogBatch, agentv1.LogAck]) error {
+	if _, _, err := a.authenticate(stream.Context()); err != nil {
+		return err
+	}
+	for {
+		batch, err := stream.Recv()
+		if errors.Is(err, io.EOF) {
+			return nil
+		}
+		if err != nil {
+			return err
+		}
+		ack := &agentv1.LogAck{Seq: batch.GetFirstSeq() + uint64(len(batch.GetLines())) - 1}
+		if id := batch.GetTailId(); id != "" {
+			ack.Source = &agentv1.LogAck_TailId{TailId: id}
+		} else {
+			ack.Source = &agentv1.LogAck_JobId{JobId: batch.GetJobId()}
+		}
+		if err := stream.Send(ack); err != nil {
+			return err
+		}
+	}
+}
+
 // checkProtocol refuses an unknown major version, as the real gateway does.
 func checkProtocol(info *agentv1.AgentInfo) error {
 	if info.GetProtocolMajor() != version.ProtocolMajor {

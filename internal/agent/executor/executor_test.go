@@ -10,6 +10,8 @@ import (
 	"testing"
 	"time"
 
+	"google.golang.org/grpc"
+
 	"github.com/coxess/forgecloud/internal/agent/build"
 	"github.com/coxess/forgecloud/internal/agent/jobs"
 	"github.com/coxess/forgecloud/internal/agent/logship"
@@ -71,7 +73,7 @@ func newExecutor(t *testing.T, rt *fakeRuntime, b build.Builder) (*Executor, *jo
 	if err != nil {
 		t.Fatal(err)
 	}
-	e := New(Options{Journal: journal, Runtime: rt, Builder: b, Logs: logship.New(t.TempDir(), nil), Policy: policy.Default()})
+	e := New(Options{Journal: journal, Runtime: rt, Builder: b, Logs: logship.New(t.TempDir(), nil), Policy: policy.Default(), LogFlush: time.Millisecond})
 	t.Cleanup(e.Close)
 	return e, journal
 }
@@ -175,5 +177,72 @@ func TestRestartRecovery(t *testing.T) {
 			t.Error("recovery was not tried again", rt.recovers.Load())
 		}
 		next.Close()
+	}
+}
+
+// logServer takes log batches and acknowledges them only once released.
+type logServer struct {
+	agentv1.AgentServiceClient
+	grpc.BidiStreamingClient[agentv1.LogBatch, agentv1.LogAck]
+	ctx      context.Context
+	received chan *agentv1.LogBatch
+	release  chan struct{}
+	acks     chan *agentv1.LogAck
+}
+
+func (s *logServer) UploadLogs(ctx context.Context, _ ...grpc.CallOption) (grpc.BidiStreamingClient[agentv1.LogBatch, agentv1.LogAck], error) {
+	s.ctx = ctx
+	return s, nil
+}
+
+func (s *logServer) Send(b *agentv1.LogBatch) error {
+	s.received <- b
+	go func() {
+		<-s.release
+		s.acks <- &agentv1.LogAck{Source: &agentv1.LogAck_JobId{JobId: b.GetJobId()}, Seq: b.FirstSeq + uint64(len(b.Lines)) - 1}
+	}()
+	return nil
+}
+
+func (s *logServer) Recv() (*agentv1.LogAck, error) {
+	select {
+	case a := <-s.acks:
+		return a, nil
+	case <-s.ctx.Done():
+		return nil, s.ctx.Err()
+	}
+}
+
+func TestResultFollowsTheLog(t *testing.T) {
+	journal, err := jobs.Open(filepath.Join(t.TempDir(), "jobs"), nil)
+	if err != nil {
+		t.Fatal(err)
+	}
+	e := New(Options{Journal: journal, Runtime: &fakeRuntime{}, Builder: fakeBuilder{err: errors.New("broken")},
+		Logs: logship.New(t.TempDir(), nil), Policy: policy.Default(), LogFlush: time.Minute})
+	t.Cleanup(e.Close)
+	server := &logServer{received: make(chan *agentv1.LogBatch, 16), release: make(chan struct{}), acks: make(chan *agentv1.LogAck, 16)}
+	go e.Session(t.Context(), server)
+	e.Offer(offer("j1", building), "s")
+
+	select {
+	case <-server.received:
+	case <-time.After(5 * time.Second):
+		t.Fatal("no log")
+	}
+	quiet := time.After(300 * time.Millisecond)
+	for waiting := true; waiting; {
+		select {
+		case msg := <-e.Outbox():
+			if msg.GetJobResult() != nil {
+				t.Fatal("the result overtook the log")
+			}
+		case <-quiet:
+			waiting = false
+		}
+	}
+	close(server.release)
+	if got := result(t, e); got.Outcome != agentv1.JobOutcome_JOB_OUTCOME_FAILED {
+		t.Error(got)
 	}
 }

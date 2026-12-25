@@ -47,6 +47,9 @@ type Options struct {
 	Logger  *slog.Logger
 	// RecoverRetry is 5 s when zero.
 	RecoverRetry time.Duration
+	// LogFlush is how long a result waits for the log to be acknowledged, 10 s
+	// when zero.
+	LogFlush time.Duration
 }
 
 // routeRefresh is how often routes are retried and certificates probed again.
@@ -84,6 +87,9 @@ func New(o Options) *Executor {
 	}
 	if o.RecoverRetry <= 0 {
 		o.RecoverRetry = 5 * time.Second
+	}
+	if o.LogFlush <= 0 {
+		o.LogFlush = 10 * time.Second
 	}
 	ctx, stop := context.WithCancelCause(context.Background())
 	e := &Executor{
@@ -383,7 +389,15 @@ func (r *reporter) Output(stream agentv1.LogStream) io.Writer { return r.log.Wri
 func (e *Executor) deploy(ctx context.Context, j *job, offer *agentv1.JobOffer, result *agentv1.JobResult) (err error) {
 	spec := offer.GetDeploy()
 	log := e.o.Logs.Job(ctx, result.GetJobId(), secrets(offer))
-	defer log.Close()
+	// Runs after the last line, and before the result is recorded and sent.
+	defer func() {
+		flush, cancel := context.WithTimeout(e.ctx, e.o.LogFlush)
+		defer cancel()
+		if err := log.Flush(flush); err != nil && e.ctx.Err() == nil {
+			e.o.Logger.Warn("the log is not complete yet", "job_id", result.GetJobId(), "error", err)
+		}
+		log.Close()
+	}()
 	report := &reporter{e: e, ctx: ctx, job: j, id: result.GetJobId(), log: log}
 	defer func() {
 		if err != nil {

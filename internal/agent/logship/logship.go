@@ -327,6 +327,29 @@ func (l *Log) removeSpool() {
 	l.spooled, l.read = 0, 0
 }
 
+// Flush waits until the Control Plane has acknowledged every line written so
+// far, or ctx ends. A job's result is sent after it, so that the log is whole
+// when the job is seen to be over.
+func (l *Log) Flush(ctx context.Context) error {
+	s := l.s
+	stop := context.AfterFunc(ctx, func() {
+		s.mu.Lock()
+		defer s.mu.Unlock()
+		s.changed.Broadcast()
+	})
+	defer stop()
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	for len(l.mem) > 0 || l.spooled > 0 {
+		if err := ctx.Err(); err != nil {
+			return err
+		}
+		s.poke()
+		s.changed.Wait()
+	}
+	return nil
+}
+
 // Close says that no more lines follow. A job log is kept until acknowledged.
 func (l *Log) Close() {
 	l.stop()
