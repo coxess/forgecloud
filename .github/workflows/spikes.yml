@@ -1,0 +1,64 @@
+name: spikes
+
+# S-1 (rootless build) and S-2 (egress rules) on real Docker hosts. The fixtures
+# are fetched from this repository at the pushed branch.
+on:
+  workflow_dispatch:
+  push:
+    paths:
+      - .github/workflows/spikes.yml
+      - internal/agent/build/**
+      - internal/agent/egress/**
+      - internal/agent/dockerx/build*.go
+      - deploy/images/**
+      - test/spikes/s1buildkit/**
+      - test/spikes/s2egress/**
+
+permissions:
+  contents: read
+
+jobs:
+  spikes:
+    strategy:
+      fail-fast: false
+      matrix:
+        runner: [ubuntu-24.04, ubuntu-24.04-arm]
+    runs-on: ${{ matrix.runner }}
+    timeout-minutes: 40
+    env:
+      SPIKE_REPO: ${{ github.repository }}
+      SPIKE_BRANCH: ${{ github.ref_name }}
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+      - uses: actions/setup-go@d8cbb8045d7f43706b9177cceb36c1f91a6644d5 # v7.1.0
+        with:
+          go-version-file: go.mod
+      - name: Compile the spikes
+        run: |
+          go test -c -tags spike -o "$RUNNER_TEMP/s1" ./test/spikes/s1buildkit
+          go test -c -tags spike -o "$RUNNER_TEMP/s2" ./test/spikes/s2egress
+      - name: Describe the host and restrict user namespaces as stock Ubuntu does
+        run: |
+          uname -rm
+          docker version
+          sudo iptables --version
+          sysctl kernel.apparmor_restrict_unprivileged_userns || true
+          sudo sysctl -w kernel.apparmor_restrict_unprivileged_userns=1
+      - name: S-1 without an AppArmor profile (recorded, may fail)
+        id: unconfined
+        continue-on-error: true
+        run: sudo -E "$RUNNER_TEMP/s1" -test.v -test.run '^TestSampleBuild$'
+      - name: Record the result without a profile
+        run: echo "S-1 with apparmor=unconfined on ${{ matrix.runner }} - ${{ steps.unconfined.outcome }}" | tee -a "$GITHUB_STEP_SUMMARY"
+      - name: Load the scoped AppArmor profile
+        run: |
+          sudo cp deploy/images/apparmor/forgecloud-buildkit /etc/apparmor.d/
+          sudo apparmor_parser -r /etc/apparmor.d/forgecloud-buildkit
+          sudo grep forgecloud /sys/kernel/security/apparmor/profiles
+      - name: S-1 with the profile
+        run: |
+          sudo -E "$RUNNER_TEMP/s1" -test.v -test.timeout 25m
+          test "$(sysctl -n kernel.apparmor_restrict_unprivileged_userns)" = 1
+      - name: S-2 egress rules
+        if: ${{ !cancelled() }}
+        run: sudo -E "$RUNNER_TEMP/s2" -test.v -test.timeout 15m

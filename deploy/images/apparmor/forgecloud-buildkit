@@ -1,0 +1,12 @@
+# AppArmor profile of the builder container on hosts that restrict unprivileged
+# user namespaces, such as Ubuntu 24.04. It confines nothing more than
+# "unconfined" does and grants one thing: creating user namespaces. The
+# restriction stays in force for everything else on the host.
+#
+# Load it with: apparmor_parser -r /etc/apparmor.d/forgecloud-buildkit
+abi <abi/4.0>,
+include <tunables/global>
+
+profile forgecloud-buildkit flags=(unconfined) {
+  userns,
+}
