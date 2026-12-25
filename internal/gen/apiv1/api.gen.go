@@ -43,28 +43,82 @@ func (e ApplicationRolloutStrategy) Valid() bool {
 
 // Defines values for ApplicationStatus.
 const (
-	Crashed     ApplicationStatus = "crashed"
-	NotDeployed ApplicationStatus = "not_deployed"
-	Running     ApplicationStatus = "running"
-	Stopped     ApplicationStatus = "stopped"
-	Unhealthy   ApplicationStatus = "unhealthy"
-	Unknown     ApplicationStatus = "unknown"
+	ApplicationStatusCrashed     ApplicationStatus = "crashed"
+	ApplicationStatusNotDeployed ApplicationStatus = "not_deployed"
+	ApplicationStatusRunning     ApplicationStatus = "running"
+	ApplicationStatusStopped     ApplicationStatus = "stopped"
+	ApplicationStatusUnhealthy   ApplicationStatus = "unhealthy"
+	ApplicationStatusUnknown     ApplicationStatus = "unknown"
 )
 
 // Valid indicates whether the value is a known member of the ApplicationStatus enum.
 func (e ApplicationStatus) Valid() bool {
 	switch e {
-	case Crashed:
+	case ApplicationStatusCrashed:
 		return true
-	case NotDeployed:
+	case ApplicationStatusNotDeployed:
 		return true
-	case Running:
+	case ApplicationStatusRunning:
 		return true
-	case Stopped:
+	case ApplicationStatusStopped:
 		return true
-	case Unhealthy:
+	case ApplicationStatusUnhealthy:
 		return true
-	case Unknown:
+	case ApplicationStatusUnknown:
+		return true
+	default:
+		return false
+	}
+}
+
+// Defines values for ApplicationActionStatus.
+const (
+	ApplicationActionStatusCancelled  ApplicationActionStatus = "cancelled"
+	ApplicationActionStatusDispatched ApplicationActionStatus = "dispatched"
+	ApplicationActionStatusFailed     ApplicationActionStatus = "failed"
+	ApplicationActionStatusPending    ApplicationActionStatus = "pending"
+	ApplicationActionStatusRunning    ApplicationActionStatus = "running"
+	ApplicationActionStatusSucceeded  ApplicationActionStatus = "succeeded"
+)
+
+// Valid indicates whether the value is a known member of the ApplicationActionStatus enum.
+func (e ApplicationActionStatus) Valid() bool {
+	switch e {
+	case ApplicationActionStatusCancelled:
+		return true
+	case ApplicationActionStatusDispatched:
+		return true
+	case ApplicationActionStatusFailed:
+		return true
+	case ApplicationActionStatusPending:
+		return true
+	case ApplicationActionStatusRunning:
+		return true
+	case ApplicationActionStatusSucceeded:
+		return true
+	default:
+		return false
+	}
+}
+
+// Defines values for ApplicationActionType.
+const (
+	RemoveVolume ApplicationActionType = "remove_volume"
+	Restart      ApplicationActionType = "restart"
+	Start        ApplicationActionType = "start"
+	Stop         ApplicationActionType = "stop"
+)
+
+// Valid indicates whether the value is a known member of the ApplicationActionType enum.
+func (e ApplicationActionType) Valid() bool {
+	switch e {
+	case RemoveVolume:
+		return true
+	case Restart:
+		return true
+	case Start:
+		return true
+	case Stop:
 		return true
 	default:
 		return false
@@ -94,37 +148,37 @@ func (e CreateDeploymentRequestType) Valid() bool {
 
 // Defines values for DeploymentStatus.
 const (
-	Building  DeploymentStatus = "building"
-	Cancelled DeploymentStatus = "cancelled"
-	Failed    DeploymentStatus = "failed"
-	Preparing DeploymentStatus = "preparing"
-	Queued    DeploymentStatus = "queued"
-	Routing   DeploymentStatus = "routing"
-	Starting  DeploymentStatus = "starting"
-	Succeeded DeploymentStatus = "succeeded"
-	Verifying DeploymentStatus = "verifying"
+	DeploymentStatusBuilding  DeploymentStatus = "building"
+	DeploymentStatusCancelled DeploymentStatus = "cancelled"
+	DeploymentStatusFailed    DeploymentStatus = "failed"
+	DeploymentStatusPreparing DeploymentStatus = "preparing"
+	DeploymentStatusQueued    DeploymentStatus = "queued"
+	DeploymentStatusRouting   DeploymentStatus = "routing"
+	DeploymentStatusStarting  DeploymentStatus = "starting"
+	DeploymentStatusSucceeded DeploymentStatus = "succeeded"
+	DeploymentStatusVerifying DeploymentStatus = "verifying"
 )
 
 // Valid indicates whether the value is a known member of the DeploymentStatus enum.
 func (e DeploymentStatus) Valid() bool {
 	switch e {
-	case Building:
+	case DeploymentStatusBuilding:
 		return true
-	case Cancelled:
+	case DeploymentStatusCancelled:
 		return true
-	case Failed:
+	case DeploymentStatusFailed:
 		return true
-	case Preparing:
+	case DeploymentStatusPreparing:
 		return true
-	case Queued:
+	case DeploymentStatusQueued:
 		return true
-	case Routing:
+	case DeploymentStatusRouting:
 		return true
-	case Starting:
+	case DeploymentStatusStarting:
 		return true
-	case Succeeded:
+	case DeploymentStatusSucceeded:
 		return true
-	case Verifying:
+	case DeploymentStatusVerifying:
 		return true
 	default:
 		return false
@@ -256,26 +310,32 @@ func (e ProjectRole) Valid() bool {
 
 // Defines values for ServerStatus.
 const (
-	Offline ServerStatus = "offline"
-	Online  ServerStatus = "online"
-	Pending ServerStatus = "pending"
-	Revoked ServerStatus = "revoked"
+	ServerStatusOffline ServerStatus = "offline"
+	ServerStatusOnline  ServerStatus = "online"
+	ServerStatusPending ServerStatus = "pending"
+	ServerStatusRevoked ServerStatus = "revoked"
 )
 
 // Valid indicates whether the value is a known member of the ServerStatus enum.
 func (e ServerStatus) Valid() bool {
 	switch e {
-	case Offline:
+	case ServerStatusOffline:
 		return true
-	case Online:
+	case ServerStatusOnline:
 		return true
-	case Pending:
+	case ServerStatusPending:
 		return true
-	case Revoked:
+	case ServerStatusRevoked:
 		return true
 	default:
 		return false
 	}
+}
+
+// ActionError defines model for ActionError.
+type ActionError struct {
+	Code    string `json:"code"`
+	Message string `json:"message"`
 }
 
 // Application defines model for Application.
@@ -292,6 +352,7 @@ type Application struct {
 	HealthPath           *string                    `json:"health_path"`
 	HealthTimeoutSeconds int                        `json:"health_timeout_seconds"`
 	Id                   openapi_types.UUID         `json:"id"`
+	LastAction           *ApplicationAction         `json:"last_action"`
 	MemoryMb             int                        `json:"memory_mb"`
 	Name                 string                     `json:"name"`
 	ObservedAt           *time.Time                 `json:"observed_at"`
@@ -308,6 +369,21 @@ type ApplicationRolloutStrategy string
 
 // ApplicationStatus defines model for Application.Status.
 type ApplicationStatus string
+
+// ApplicationAction The latest start, stop, restart or volume removal.
+type ApplicationAction struct {
+	CreatedAt  time.Time               `json:"created_at"`
+	Error      *ActionError            `json:"error"`
+	FinishedAt *time.Time              `json:"finished_at"`
+	Status     ApplicationActionStatus `json:"status"`
+	Type       ApplicationActionType   `json:"type"`
+}
+
+// ApplicationActionStatus defines model for ApplicationAction.Status.
+type ApplicationActionStatus string
+
+// ApplicationActionType defines model for ApplicationAction.Type.
+type ApplicationActionType string
 
 // ApplicationList defines model for ApplicationList.
 type ApplicationList struct {
@@ -379,6 +455,12 @@ type CreateServerRequest struct {
 type CreateServerResponse struct {
 	Enrollment Enrollment `json:"enrollment"`
 	Server     Server     `json:"server"`
+}
+
+// CreateVolumeRequest defines model for CreateVolumeRequest.
+type CreateVolumeRequest struct {
+	MountPath string `json:"mount_path"`
+	Name      string `json:"name"`
 }
 
 // Deployment defines model for Deployment.
@@ -680,6 +762,21 @@ type User struct {
 	InstanceRole InstanceRole       `json:"instance_role"`
 }
 
+// Volume defines model for Volume.
+type Volume struct {
+	ApplicationId openapi_types.UUID `json:"application_id"`
+	CreatedAt     time.Time          `json:"created_at"`
+	Deleting      bool               `json:"deleting"`
+	Id            openapi_types.UUID `json:"id"`
+	MountPath     string             `json:"mount_path"`
+	Name          string             `json:"name"`
+}
+
+// VolumeList defines model for VolumeList.
+type VolumeList struct {
+	Items []Volume `json:"items"`
+}
+
 // Cursor defines model for Cursor.
 type Cursor = string
 
@@ -753,6 +850,9 @@ type CreateDomainJSONRequestBody = CreateDomainRequest
 // UpdateEnvVarsJSONRequestBody defines body for UpdateEnvVars for application/json ContentType.
 type UpdateEnvVarsJSONRequestBody = UpdateEnvVarsRequest
 
+// CreateVolumeJSONRequestBody defines body for CreateVolume for application/json ContentType.
+type CreateVolumeJSONRequestBody = CreateVolumeRequest
+
 // BootstrapJSONRequestBody defines body for Bootstrap for application/json ContentType.
 type BootstrapJSONRequestBody = BootstrapRequest
 
@@ -803,6 +903,21 @@ type ServerInterface interface {
 
 	// (PATCH /applications/{applicationId}/env)
 	UpdateEnvVars(w http.ResponseWriter, r *http.Request, applicationId openapi_types.UUID)
+	// RestartApplication Restart the container with its existing configuration
+	// (POST /applications/{applicationId}/restart)
+	RestartApplication(w http.ResponseWriter, r *http.Request, applicationId openapi_types.UUID)
+	// StartApplication Start the stopped container of the active deployment
+	// (POST /applications/{applicationId}/start)
+	StartApplication(w http.ResponseWriter, r *http.Request, applicationId openapi_types.UUID)
+	// StopApplication Stop the container. It is kept, and its routes answer 503
+	// (POST /applications/{applicationId}/stop)
+	StopApplication(w http.ResponseWriter, r *http.Request, applicationId openapi_types.UUID)
+
+	// (GET /applications/{applicationId}/volumes)
+	ListVolumes(w http.ResponseWriter, r *http.Request, applicationId openapi_types.UUID)
+
+	// (POST /applications/{applicationId}/volumes)
+	CreateVolume(w http.ResponseWriter, r *http.Request, applicationId openapi_types.UUID)
 	// Bootstrap Create the first administrator
 	// (POST /auth/bootstrap)
 	Bootstrap(w http.ResponseWriter, r *http.Request)
@@ -890,6 +1005,9 @@ type ServerInterface interface {
 	// RevokeServer Reject the agent identity immediately
 	// (POST /servers/{serverId}/revoke)
 	RevokeServer(w http.ResponseWriter, r *http.Request, serverId ServerId)
+	// DeleteVolume Delete a volume and its data
+	// (DELETE /volumes/{volumeId})
+	DeleteVolume(w http.ResponseWriter, r *http.Request, volumeId openapi_types.UUID)
 }
 
 // ServerInterfaceWrapper converts contexts to parameters.
@@ -1195,6 +1313,136 @@ func (siw *ServerInterfaceWrapper) UpdateEnvVars(w http.ResponseWriter, r *http.
 
 	handler := http.Handler(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 		siw.Handler.UpdateEnvVars(w, r, applicationId)
+	}))
+
+	for _, middleware := range siw.HandlerMiddlewares {
+		handler = middleware(handler)
+	}
+
+	handler.ServeHTTP(w, r)
+}
+
+// RestartApplication operation middleware
+func (siw *ServerInterfaceWrapper) RestartApplication(w http.ResponseWriter, r *http.Request) {
+
+	var err error
+	_ = err
+
+	// ------------- Path parameter "applicationId" -------------
+	var applicationId openapi_types.UUID
+
+	err = runtime.BindStyledParameterWithOptions("simple", "applicationId", r.PathValue("applicationId"), &applicationId, runtime.BindStyledParameterOptions{ParamLocation: runtime.ParamLocationPath, Explode: false, Required: true, Type: "string", Format: "uuid", ValueIsUnescaped: true})
+	if err != nil {
+		siw.ErrorHandlerFunc(w, r, &InvalidParamFormatError{ParamName: "applicationId", Err: err})
+		return
+	}
+
+	handler := http.Handler(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		siw.Handler.RestartApplication(w, r, applicationId)
+	}))
+
+	for _, middleware := range siw.HandlerMiddlewares {
+		handler = middleware(handler)
+	}
+
+	handler.ServeHTTP(w, r)
+}
+
+// StartApplication operation middleware
+func (siw *ServerInterfaceWrapper) StartApplication(w http.ResponseWriter, r *http.Request) {
+
+	var err error
+	_ = err
+
+	// ------------- Path parameter "applicationId" -------------
+	var applicationId openapi_types.UUID
+
+	err = runtime.BindStyledParameterWithOptions("simple", "applicationId", r.PathValue("applicationId"), &applicationId, runtime.BindStyledParameterOptions{ParamLocation: runtime.ParamLocationPath, Explode: false, Required: true, Type: "string", Format: "uuid", ValueIsUnescaped: true})
+	if err != nil {
+		siw.ErrorHandlerFunc(w, r, &InvalidParamFormatError{ParamName: "applicationId", Err: err})
+		return
+	}
+
+	handler := http.Handler(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		siw.Handler.StartApplication(w, r, applicationId)
+	}))
+
+	for _, middleware := range siw.HandlerMiddlewares {
+		handler = middleware(handler)
+	}
+
+	handler.ServeHTTP(w, r)
+}
+
+// StopApplication operation middleware
+func (siw *ServerInterfaceWrapper) StopApplication(w http.ResponseWriter, r *http.Request) {
+
+	var err error
+	_ = err
+
+	// ------------- Path parameter "applicationId" -------------
+	var applicationId openapi_types.UUID
+
+	err = runtime.BindStyledParameterWithOptions("simple", "applicationId", r.PathValue("applicationId"), &applicationId, runtime.BindStyledParameterOptions{ParamLocation: runtime.ParamLocationPath, Explode: false, Required: true, Type: "string", Format: "uuid", ValueIsUnescaped: true})
+	if err != nil {
+		siw.ErrorHandlerFunc(w, r, &InvalidParamFormatError{ParamName: "applicationId", Err: err})
+		return
+	}
+
+	handler := http.Handler(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		siw.Handler.StopApplication(w, r, applicationId)
+	}))
+
+	for _, middleware := range siw.HandlerMiddlewares {
+		handler = middleware(handler)
+	}
+
+	handler.ServeHTTP(w, r)
+}
+
+// ListVolumes operation middleware
+func (siw *ServerInterfaceWrapper) ListVolumes(w http.ResponseWriter, r *http.Request) {
+
+	var err error
+	_ = err
+
+	// ------------- Path parameter "applicationId" -------------
+	var applicationId openapi_types.UUID
+
+	err = runtime.BindStyledParameterWithOptions("simple", "applicationId", r.PathValue("applicationId"), &applicationId, runtime.BindStyledParameterOptions{ParamLocation: runtime.ParamLocationPath, Explode: false, Required: true, Type: "string", Format: "uuid", ValueIsUnescaped: true})
+	if err != nil {
+		siw.ErrorHandlerFunc(w, r, &InvalidParamFormatError{ParamName: "applicationId", Err: err})
+		return
+	}
+
+	handler := http.Handler(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		siw.Handler.ListVolumes(w, r, applicationId)
+	}))
+
+	for _, middleware := range siw.HandlerMiddlewares {
+		handler = middleware(handler)
+	}
+
+	handler.ServeHTTP(w, r)
+}
+
+// CreateVolume operation middleware
+func (siw *ServerInterfaceWrapper) CreateVolume(w http.ResponseWriter, r *http.Request) {
+
+	var err error
+	_ = err
+
+	// ------------- Path parameter "applicationId" -------------
+	var applicationId openapi_types.UUID
+
+	err = runtime.BindStyledParameterWithOptions("simple", "applicationId", r.PathValue("applicationId"), &applicationId, runtime.BindStyledParameterOptions{ParamLocation: runtime.ParamLocationPath, Explode: false, Required: true, Type: "string", Format: "uuid", ValueIsUnescaped: true})
+	if err != nil {
+		siw.ErrorHandlerFunc(w, r, &InvalidParamFormatError{ParamName: "applicationId", Err: err})
+		return
+	}
+
+	handler := http.Handler(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		siw.Handler.CreateVolume(w, r, applicationId)
 	}))
 
 	for _, middleware := range siw.HandlerMiddlewares {
@@ -2041,6 +2289,32 @@ func (siw *ServerInterfaceWrapper) RevokeServer(w http.ResponseWriter, r *http.R
 	handler.ServeHTTP(w, r)
 }
 
+// DeleteVolume operation middleware
+func (siw *ServerInterfaceWrapper) DeleteVolume(w http.ResponseWriter, r *http.Request) {
+
+	var err error
+	_ = err
+
+	// ------------- Path parameter "volumeId" -------------
+	var volumeId openapi_types.UUID
+
+	err = runtime.BindStyledParameterWithOptions("simple", "volumeId", r.PathValue("volumeId"), &volumeId, runtime.BindStyledParameterOptions{ParamLocation: runtime.ParamLocationPath, Explode: false, Required: true, Type: "string", Format: "uuid", ValueIsUnescaped: true})
+	if err != nil {
+		siw.ErrorHandlerFunc(w, r, &InvalidParamFormatError{ParamName: "volumeId", Err: err})
+		return
+	}
+
+	handler := http.Handler(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		siw.Handler.DeleteVolume(w, r, volumeId)
+	}))
+
+	for _, middleware := range siw.HandlerMiddlewares {
+		handler = middleware(handler)
+	}
+
+	handler.ServeHTTP(w, r)
+}
+
 type UnescapedCookieParamError struct {
 	ParamName string
 	Err       error
@@ -2199,6 +2473,12 @@ func HandlerWithOptions(si ServerInterface, options StdHTTPServerOptions) http.H
 	m.HandleFunc(http.MethodGet+" "+options.BaseURL+"/deployments/{deploymentId}", wrapper.GetDeployment)
 	m.HandleFunc(http.MethodPost+" "+options.BaseURL+"/deployments/{deploymentId}/cancel", wrapper.CancelDeployment)
 	m.HandleFunc(http.MethodGet+" "+options.BaseURL+"/deployments/{deploymentId}/logs", wrapper.GetDeploymentLogs)
+	m.HandleFunc(http.MethodPost+" "+options.BaseURL+"/applications/{applicationId}/start", wrapper.StartApplication)
+	m.HandleFunc(http.MethodPost+" "+options.BaseURL+"/applications/{applicationId}/stop", wrapper.StopApplication)
+	m.HandleFunc(http.MethodPost+" "+options.BaseURL+"/applications/{applicationId}/restart", wrapper.RestartApplication)
+	m.HandleFunc(http.MethodGet+" "+options.BaseURL+"/applications/{applicationId}/volumes", wrapper.ListVolumes)
+	m.HandleFunc(http.MethodPost+" "+options.BaseURL+"/applications/{applicationId}/volumes", wrapper.CreateVolume)
+	m.HandleFunc(http.MethodDelete+" "+options.BaseURL+"/volumes/{volumeId}", wrapper.DeleteVolume)
 
 	return m
 }
@@ -2546,6 +2826,202 @@ type UpdateEnvVarsdefaultApplicationProblemPlusJSONResponse struct {
 }
 
 func (response UpdateEnvVarsdefaultApplicationProblemPlusJSONResponse) VisitUpdateEnvVarsResponse(w http.ResponseWriter) error {
+
+	var buf bytes.Buffer
+	if err := runtime.JSONMarshalWrite(&buf, response.Body); err != nil {
+		return err
+	}
+	w.Header().Set("Content-Type", "application/problem+json")
+	w.WriteHeader(response.StatusCode)
+	_, err := buf.WriteTo(w)
+	return err
+}
+
+type RestartApplicationRequestObject struct {
+	ApplicationId openapi_types.UUID `json:"applicationId"`
+}
+
+type RestartApplicationResponseObject interface {
+	VisitRestartApplicationResponse(w http.ResponseWriter) error
+}
+
+type RestartApplication202JSONResponse Application
+
+func (response RestartApplication202JSONResponse) VisitRestartApplicationResponse(w http.ResponseWriter) error {
+
+	var buf bytes.Buffer
+	if err := runtime.JSONMarshalWrite(&buf, response); err != nil {
+		return err
+	}
+	w.Header().Set("Content-Type", "application/json")
+	w.WriteHeader(202)
+	_, err := buf.WriteTo(w)
+	return err
+}
+
+type RestartApplicationdefaultApplicationProblemPlusJSONResponse struct {
+	Body       Problem
+	StatusCode int
+}
+
+func (response RestartApplicationdefaultApplicationProblemPlusJSONResponse) VisitRestartApplicationResponse(w http.ResponseWriter) error {
+
+	var buf bytes.Buffer
+	if err := runtime.JSONMarshalWrite(&buf, response.Body); err != nil {
+		return err
+	}
+	w.Header().Set("Content-Type", "application/problem+json")
+	w.WriteHeader(response.StatusCode)
+	_, err := buf.WriteTo(w)
+	return err
+}
+
+type StartApplicationRequestObject struct {
+	ApplicationId openapi_types.UUID `json:"applicationId"`
+}
+
+type StartApplicationResponseObject interface {
+	VisitStartApplicationResponse(w http.ResponseWriter) error
+}
+
+type StartApplication202JSONResponse Application
+
+func (response StartApplication202JSONResponse) VisitStartApplicationResponse(w http.ResponseWriter) error {
+
+	var buf bytes.Buffer
+	if err := runtime.JSONMarshalWrite(&buf, response); err != nil {
+		return err
+	}
+	w.Header().Set("Content-Type", "application/json")
+	w.WriteHeader(202)
+	_, err := buf.WriteTo(w)
+	return err
+}
+
+type StartApplicationdefaultApplicationProblemPlusJSONResponse struct {
+	Body       Problem
+	StatusCode int
+}
+
+func (response StartApplicationdefaultApplicationProblemPlusJSONResponse) VisitStartApplicationResponse(w http.ResponseWriter) error {
+
+	var buf bytes.Buffer
+	if err := runtime.JSONMarshalWrite(&buf, response.Body); err != nil {
+		return err
+	}
+	w.Header().Set("Content-Type", "application/problem+json")
+	w.WriteHeader(response.StatusCode)
+	_, err := buf.WriteTo(w)
+	return err
+}
+
+type StopApplicationRequestObject struct {
+	ApplicationId openapi_types.UUID `json:"applicationId"`
+}
+
+type StopApplicationResponseObject interface {
+	VisitStopApplicationResponse(w http.ResponseWriter) error
+}
+
+type StopApplication202JSONResponse Application
+
+func (response StopApplication202JSONResponse) VisitStopApplicationResponse(w http.ResponseWriter) error {
+
+	var buf bytes.Buffer
+	if err := runtime.JSONMarshalWrite(&buf, response); err != nil {
+		return err
+	}
+	w.Header().Set("Content-Type", "application/json")
+	w.WriteHeader(202)
+	_, err := buf.WriteTo(w)
+	return err
+}
+
+type StopApplicationdefaultApplicationProblemPlusJSONResponse struct {
+	Body       Problem
+	StatusCode int
+}
+
+func (response StopApplicationdefaultApplicationProblemPlusJSONResponse) VisitStopApplicationResponse(w http.ResponseWriter) error {
+
+	var buf bytes.Buffer
+	if err := runtime.JSONMarshalWrite(&buf, response.Body); err != nil {
+		return err
+	}
+	w.Header().Set("Content-Type", "application/problem+json")
+	w.WriteHeader(response.StatusCode)
+	_, err := buf.WriteTo(w)
+	return err
+}
+
+type ListVolumesRequestObject struct {
+	ApplicationId openapi_types.UUID `json:"applicationId"`
+}
+
+type ListVolumesResponseObject interface {
+	VisitListVolumesResponse(w http.ResponseWriter) error
+}
+
+type ListVolumes200JSONResponse VolumeList
+
+func (response ListVolumes200JSONResponse) VisitListVolumesResponse(w http.ResponseWriter) error {
+
+	var buf bytes.Buffer
+	if err := runtime.JSONMarshalWrite(&buf, response); err != nil {
+		return err
+	}
+	w.Header().Set("Content-Type", "application/json")
+	w.WriteHeader(200)
+	_, err := buf.WriteTo(w)
+	return err
+}
+
+type ListVolumesdefaultApplicationProblemPlusJSONResponse struct {
+	Body       Problem
+	StatusCode int
+}
+
+func (response ListVolumesdefaultApplicationProblemPlusJSONResponse) VisitListVolumesResponse(w http.ResponseWriter) error {
+
+	var buf bytes.Buffer
+	if err := runtime.JSONMarshalWrite(&buf, response.Body); err != nil {
+		return err
+	}
+	w.Header().Set("Content-Type", "application/problem+json")
+	w.WriteHeader(response.StatusCode)
+	_, err := buf.WriteTo(w)
+	return err
+}
+
+type CreateVolumeRequestObject struct {
+	ApplicationId openapi_types.UUID `json:"applicationId"`
+	Body          *CreateVolumeJSONRequestBody
+}
+
+type CreateVolumeResponseObject interface {
+	VisitCreateVolumeResponse(w http.ResponseWriter) error
+}
+
+type CreateVolume201JSONResponse Volume
+
+func (response CreateVolume201JSONResponse) VisitCreateVolumeResponse(w http.ResponseWriter) error {
+
+	var buf bytes.Buffer
+	if err := runtime.JSONMarshalWrite(&buf, response); err != nil {
+		return err
+	}
+	w.Header().Set("Content-Type", "application/json")
+	w.WriteHeader(201)
+	_, err := buf.WriteTo(w)
+	return err
+}
+
+type CreateVolumedefaultApplicationProblemPlusJSONResponse struct {
+	Body       Problem
+	StatusCode int
+}
+
+func (response CreateVolumedefaultApplicationProblemPlusJSONResponse) VisitCreateVolumeResponse(w http.ResponseWriter) error {
 
 	var buf bytes.Buffer
 	if err := runtime.JSONMarshalWrite(&buf, response.Body); err != nil {
@@ -3704,6 +4180,45 @@ func (response RevokeServerdefaultApplicationProblemPlusJSONResponse) VisitRevok
 	return err
 }
 
+type DeleteVolumeRequestObject struct {
+	VolumeId openapi_types.UUID `json:"volumeId"`
+}
+
+type DeleteVolumeResponseObject interface {
+	VisitDeleteVolumeResponse(w http.ResponseWriter) error
+}
+
+type DeleteVolume202JSONResponse Volume
+
+func (response DeleteVolume202JSONResponse) VisitDeleteVolumeResponse(w http.ResponseWriter) error {
+
+	var buf bytes.Buffer
+	if err := runtime.JSONMarshalWrite(&buf, response); err != nil {
+		return err
+	}
+	w.Header().Set("Content-Type", "application/json")
+	w.WriteHeader(202)
+	_, err := buf.WriteTo(w)
+	return err
+}
+
+type DeleteVolumedefaultApplicationProblemPlusJSONResponse struct {
+	Body       Problem
+	StatusCode int
+}
+
+func (response DeleteVolumedefaultApplicationProblemPlusJSONResponse) VisitDeleteVolumeResponse(w http.ResponseWriter) error {
+
+	var buf bytes.Buffer
+	if err := runtime.JSONMarshalWrite(&buf, response.Body); err != nil {
+		return err
+	}
+	w.Header().Set("Content-Type", "application/problem+json")
+	w.WriteHeader(response.StatusCode)
+	_, err := buf.WriteTo(w)
+	return err
+}
+
 // StrictServerInterface represents all server handlers.
 type StrictServerInterface interface {
 
@@ -3733,6 +4248,21 @@ type StrictServerInterface interface {
 
 	// (PATCH /applications/{applicationId}/env)
 	UpdateEnvVars(ctx context.Context, request UpdateEnvVarsRequestObject) (UpdateEnvVarsResponseObject, error)
+	// RestartApplication Restart the container with its existing configuration
+	// (POST /applications/{applicationId}/restart)
+	RestartApplication(ctx context.Context, request RestartApplicationRequestObject) (RestartApplicationResponseObject, error)
+	// StartApplication Start the stopped container of the active deployment
+	// (POST /applications/{applicationId}/start)
+	StartApplication(ctx context.Context, request StartApplicationRequestObject) (StartApplicationResponseObject, error)
+	// StopApplication Stop the container. It is kept, and its routes answer 503
+	// (POST /applications/{applicationId}/stop)
+	StopApplication(ctx context.Context, request StopApplicationRequestObject) (StopApplicationResponseObject, error)
+
+	// (GET /applications/{applicationId}/volumes)
+	ListVolumes(ctx context.Context, request ListVolumesRequestObject) (ListVolumesResponseObject, error)
+
+	// (POST /applications/{applicationId}/volumes)
+	CreateVolume(ctx context.Context, request CreateVolumeRequestObject) (CreateVolumeResponseObject, error)
 	// Bootstrap Create the first administrator
 	// (POST /auth/bootstrap)
 	Bootstrap(ctx context.Context, request BootstrapRequestObject) (BootstrapResponseObject, error)
@@ -3820,6 +4350,9 @@ type StrictServerInterface interface {
 	// RevokeServer Reject the agent identity immediately
 	// (POST /servers/{serverId}/revoke)
 	RevokeServer(ctx context.Context, request RevokeServerRequestObject) (RevokeServerResponseObject, error)
+	// DeleteVolume Delete a volume and its data
+	// (DELETE /volumes/{volumeId})
+	DeleteVolume(ctx context.Context, request DeleteVolumeRequestObject) (DeleteVolumeResponseObject, error)
 }
 
 // StrictHandlerFunc and StrictMiddlewareFunc are type aliases rather than
@@ -4122,6 +4655,143 @@ func (sh *strictHandler) UpdateEnvVars(w http.ResponseWriter, r *http.Request, a
 		sh.options.ResponseErrorHandlerFunc(w, r, err)
 	} else if validResponse, ok := response.(UpdateEnvVarsResponseObject); ok {
 		if err := validResponse.VisitUpdateEnvVarsResponse(w); err != nil {
+			sh.options.ResponseErrorHandlerFunc(w, r, err)
+		}
+	} else if response != nil {
+		sh.options.ResponseErrorHandlerFunc(w, r, fmt.Errorf("unexpected response type: %T", response))
+	}
+}
+
+// RestartApplication operation middleware
+func (sh *strictHandler) RestartApplication(w http.ResponseWriter, r *http.Request, applicationId openapi_types.UUID) {
+	var request RestartApplicationRequestObject
+
+	request.ApplicationId = applicationId
+
+	handler := func(ctx context.Context, w http.ResponseWriter, r *http.Request, request any) (any, error) {
+		return sh.ssi.RestartApplication(ctx, request.(RestartApplicationRequestObject))
+	}
+	for _, middleware := range sh.middlewares {
+		handler = middleware(handler, "RestartApplication")
+	}
+
+	response, err := handler(r.Context(), w, r, request)
+
+	if err != nil {
+		sh.options.ResponseErrorHandlerFunc(w, r, err)
+	} else if validResponse, ok := response.(RestartApplicationResponseObject); ok {
+		if err := validResponse.VisitRestartApplicationResponse(w); err != nil {
+			sh.options.ResponseErrorHandlerFunc(w, r, err)
+		}
+	} else if response != nil {
+		sh.options.ResponseErrorHandlerFunc(w, r, fmt.Errorf("unexpected response type: %T", response))
+	}
+}
+
+// StartApplication operation middleware
+func (sh *strictHandler) StartApplication(w http.ResponseWriter, r *http.Request, applicationId openapi_types.UUID) {
+	var request StartApplicationRequestObject
+
+	request.ApplicationId = applicationId
+
+	handler := func(ctx context.Context, w http.ResponseWriter, r *http.Request, request any) (any, error) {
+		return sh.ssi.StartApplication(ctx, request.(StartApplicationRequestObject))
+	}
+	for _, middleware := range sh.middlewares {
+		handler = middleware(handler, "StartApplication")
+	}
+
+	response, err := handler(r.Context(), w, r, request)
+
+	if err != nil {
+		sh.options.ResponseErrorHandlerFunc(w, r, err)
+	} else if validResponse, ok := response.(StartApplicationResponseObject); ok {
+		if err := validResponse.VisitStartApplicationResponse(w); err != nil {
+			sh.options.ResponseErrorHandlerFunc(w, r, err)
+		}
+	} else if response != nil {
+		sh.options.ResponseErrorHandlerFunc(w, r, fmt.Errorf("unexpected response type: %T", response))
+	}
+}
+
+// StopApplication operation middleware
+func (sh *strictHandler) StopApplication(w http.ResponseWriter, r *http.Request, applicationId openapi_types.UUID) {
+	var request StopApplicationRequestObject
+
+	request.ApplicationId = applicationId
+
+	handler := func(ctx context.Context, w http.ResponseWriter, r *http.Request, request any) (any, error) {
+		return sh.ssi.StopApplication(ctx, request.(StopApplicationRequestObject))
+	}
+	for _, middleware := range sh.middlewares {
+		handler = middleware(handler, "StopApplication")
+	}
+
+	response, err := handler(r.Context(), w, r, request)
+
+	if err != nil {
+		sh.options.ResponseErrorHandlerFunc(w, r, err)
+	} else if validResponse, ok := response.(StopApplicationResponseObject); ok {
+		if err := validResponse.VisitStopApplicationResponse(w); err != nil {
+			sh.options.ResponseErrorHandlerFunc(w, r, err)
+		}
+	} else if response != nil {
+		sh.options.ResponseErrorHandlerFunc(w, r, fmt.Errorf("unexpected response type: %T", response))
+	}
+}
+
+// ListVolumes operation middleware
+func (sh *strictHandler) ListVolumes(w http.ResponseWriter, r *http.Request, applicationId openapi_types.UUID) {
+	var request ListVolumesRequestObject
+
+	request.ApplicationId = applicationId
+
+	handler := func(ctx context.Context, w http.ResponseWriter, r *http.Request, request any) (any, error) {
+		return sh.ssi.ListVolumes(ctx, request.(ListVolumesRequestObject))
+	}
+	for _, middleware := range sh.middlewares {
+		handler = middleware(handler, "ListVolumes")
+	}
+
+	response, err := handler(r.Context(), w, r, request)
+
+	if err != nil {
+		sh.options.ResponseErrorHandlerFunc(w, r, err)
+	} else if validResponse, ok := response.(ListVolumesResponseObject); ok {
+		if err := validResponse.VisitListVolumesResponse(w); err != nil {
+			sh.options.ResponseErrorHandlerFunc(w, r, err)
+		}
+	} else if response != nil {
+		sh.options.ResponseErrorHandlerFunc(w, r, fmt.Errorf("unexpected response type: %T", response))
+	}
+}
+
+// CreateVolume operation middleware
+func (sh *strictHandler) CreateVolume(w http.ResponseWriter, r *http.Request, applicationId openapi_types.UUID) {
+	var request CreateVolumeRequestObject
+
+	request.ApplicationId = applicationId
+
+	var body CreateVolumeJSONRequestBody
+	if err := runtime.BindJSONBody(r, &body); err != nil {
+		sh.options.RequestErrorHandlerFunc(w, r, fmt.Errorf("can't decode JSON body: %w", err))
+		return
+	}
+	request.Body = &body
+
+	handler := func(ctx context.Context, w http.ResponseWriter, r *http.Request, request any) (any, error) {
+		return sh.ssi.CreateVolume(ctx, request.(CreateVolumeRequestObject))
+	}
+	for _, middleware := range sh.middlewares {
+		handler = middleware(handler, "CreateVolume")
+	}
+
+	response, err := handler(r.Context(), w, r, request)
+
+	if err != nil {
+		sh.options.ResponseErrorHandlerFunc(w, r, err)
+	} else if validResponse, ok := response.(CreateVolumeResponseObject); ok {
+		if err := validResponse.VisitCreateVolumeResponse(w); err != nil {
 			sh.options.ResponseErrorHandlerFunc(w, r, err)
 		}
 	} else if response != nil {
@@ -4924,78 +5594,114 @@ func (sh *strictHandler) RevokeServer(w http.ResponseWriter, r *http.Request, se
 	}
 }
 
+// DeleteVolume operation middleware
+func (sh *strictHandler) DeleteVolume(w http.ResponseWriter, r *http.Request, volumeId openapi_types.UUID) {
+	var request DeleteVolumeRequestObject
+
+	request.VolumeId = volumeId
+
+	handler := func(ctx context.Context, w http.ResponseWriter, r *http.Request, request any) (any, error) {
+		return sh.ssi.DeleteVolume(ctx, request.(DeleteVolumeRequestObject))
+	}
+	for _, middleware := range sh.middlewares {
+		handler = middleware(handler, "DeleteVolume")
+	}
+
+	response, err := handler(r.Context(), w, r, request)
+
+	if err != nil {
+		sh.options.ResponseErrorHandlerFunc(w, r, err)
+	} else if validResponse, ok := response.(DeleteVolumeResponseObject); ok {
+		if err := validResponse.VisitDeleteVolumeResponse(w); err != nil {
+			sh.options.ResponseErrorHandlerFunc(w, r, err)
+		}
+	} else if response != nil {
+		sh.options.ResponseErrorHandlerFunc(w, r, fmt.Errorf("unexpected response type: %T", response))
+	}
+}
+
 // Base64 encoded, compressed with deflate, json marshaled OpenAPI spec.
 // Stored as a slice of fixed-width chunks rather than one concatenated
 // const string: with thousands of chunks the chained `+` fold is several
 // times slower for the Go compiler than parsing a slice literal.
 var swaggerSpec = []string{
-	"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",
+	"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",
 }
 
 // decodeSpec returns the embedded OpenAPI spec as raw JSON bytes,

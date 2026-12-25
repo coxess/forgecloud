@@ -464,6 +464,113 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
+    "/applications/{applicationId}/start": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                applicationId: string;
+            };
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /**
+         * Start the stopped container of the active deployment
+         * @description Queues a job and returns the application with it in last_action. Fails with operation_in_progress or no_active_deployment.
+         */
+        post: operations["startApplication"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/applications/{applicationId}/stop": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                applicationId: string;
+            };
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /**
+         * Stop the container. It is kept, and its routes answer 503
+         * @description Queues a job and returns the application with it in last_action. Fails with operation_in_progress or no_active_deployment.
+         */
+        post: operations["stopApplication"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/applications/{applicationId}/restart": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                applicationId: string;
+            };
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /**
+         * Restart the container with its existing configuration
+         * @description Queues a job and returns the application with it in last_action. Fails with operation_in_progress or no_active_deployment.
+         */
+        post: operations["restartApplication"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/applications/{applicationId}/volumes": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                applicationId: string;
+            };
+            cookie?: never;
+        };
+        get: operations["listVolumes"];
+        put?: never;
+        /** @description Takes effect at the next deployment. Fails with already_exists for a used name or mount path. */
+        post: operations["createVolume"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/volumes/{volumeId}": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                volumeId: string;
+            };
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        post?: never;
+        /**
+         * Delete a volume and its data
+         * @description The application must be stopped or not deployed, otherwise resource_in_use. The volume is listed with deleting true until the agent confirms. The application then becomes not_deployed.
+         */
+        delete: operations["deleteVolume"];
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
 }
 export type webhooks = Record<string, never>;
 export interface components {
@@ -645,6 +752,7 @@ export interface components {
             status: "not_deployed" | "running" | "unhealthy" | "crashed" | "stopped" | "unknown";
             /** Format: date-time */
             observed_at: string | null;
+            last_action: components["schemas"]["ApplicationAction"] | null;
             active_deployment: components["schemas"]["Deployment"] | null;
             pending_changes: boolean;
             /** @enum {string} */
@@ -662,6 +770,40 @@ export interface components {
             health_timeout_seconds: number;
             memory_mb: number;
             cpu_millis: number;
+        };
+        /** @description The latest start, stop, restart or volume removal. */
+        ApplicationAction: {
+            /** @enum {string} */
+            type: "start" | "stop" | "restart" | "remove_volume";
+            /** @enum {string} */
+            status: "pending" | "dispatched" | "running" | "succeeded" | "failed" | "cancelled";
+            error: components["schemas"]["ActionError"] | null;
+            /** Format: date-time */
+            created_at: string;
+            /** Format: date-time */
+            finished_at: string | null;
+        };
+        ActionError: {
+            code: string;
+            message: string;
+        };
+        Volume: {
+            /** Format: uuid */
+            id: string;
+            /** Format: uuid */
+            application_id: string;
+            name: string;
+            mount_path: string;
+            deleting: boolean;
+            /** Format: date-time */
+            created_at: string;
+        };
+        VolumeList: {
+            items: components["schemas"]["Volume"][];
+        };
+        CreateVolumeRequest: {
+            name: string;
+            mount_path: string;
         };
         ApplicationList: {
             items: components["schemas"]["Application"][];
@@ -1744,6 +1886,148 @@ export interface operations {
                 };
                 content: {
                     "application/json": components["schemas"]["DeploymentLogPage"];
+                };
+            };
+            default: components["responses"]["Problem"];
+        };
+    };
+    startApplication: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                applicationId: string;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Queued */
+            202: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["Application"];
+                };
+            };
+            default: components["responses"]["Problem"];
+        };
+    };
+    stopApplication: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                applicationId: string;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Queued */
+            202: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["Application"];
+                };
+            };
+            default: components["responses"]["Problem"];
+        };
+    };
+    restartApplication: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                applicationId: string;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Queued */
+            202: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["Application"];
+                };
+            };
+            default: components["responses"]["Problem"];
+        };
+    };
+    listVolumes: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                applicationId: string;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description OK */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["VolumeList"];
+                };
+            };
+            default: components["responses"]["Problem"];
+        };
+    };
+    createVolume: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                applicationId: string;
+            };
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["CreateVolumeRequest"];
+            };
+        };
+        responses: {
+            /** @description Created */
+            201: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["Volume"];
+                };
+            };
+            default: components["responses"]["Problem"];
+        };
+    };
+    deleteVolume: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                volumeId: string;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Queued */
+            202: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["Volume"];
                 };
             };
             default: components["responses"]["Problem"];

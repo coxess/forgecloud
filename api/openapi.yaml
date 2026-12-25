@@ -4,7 +4,7 @@ info:
   version: 0.1.0
   description: |
     HTTP contract of the Control Plane. Conventions are defined in
-    docs/04-api/api-overview.md. This file covers Phase 0 to 2 endpoints and
+    docs/04-api/api-overview.md. This file covers Phase 0 to 3 endpoints and
     grows with each phase.
 servers:
   - url: /api/v1
@@ -584,6 +584,105 @@ paths:
               schema: { $ref: '#/components/schemas/DeploymentLogPage' }
         default: { $ref: '#/components/responses/Problem' }
 
+  /applications/{applicationId}/start:
+    parameters:
+      - { name: applicationId, in: path, required: true, schema: { type: string, format: uuid } }
+    post:
+      operationId: startApplication
+      summary: Start the stopped container of the active deployment
+      description: >-
+        Queues a job and returns the application with it in last_action. Fails
+        with operation_in_progress or no_active_deployment.
+      responses:
+        '202':
+          description: Queued
+          content:
+            application/json:
+              schema: { $ref: '#/components/schemas/Application' }
+        default: { $ref: '#/components/responses/Problem' }
+
+  /applications/{applicationId}/stop:
+    parameters:
+      - { name: applicationId, in: path, required: true, schema: { type: string, format: uuid } }
+    post:
+      operationId: stopApplication
+      summary: Stop the container. It is kept, and its routes answer 503
+      description: >-
+        Queues a job and returns the application with it in last_action. Fails
+        with operation_in_progress or no_active_deployment.
+      responses:
+        '202':
+          description: Queued
+          content:
+            application/json:
+              schema: { $ref: '#/components/schemas/Application' }
+        default: { $ref: '#/components/responses/Problem' }
+
+  /applications/{applicationId}/restart:
+    parameters:
+      - { name: applicationId, in: path, required: true, schema: { type: string, format: uuid } }
+    post:
+      operationId: restartApplication
+      summary: Restart the container with its existing configuration
+      description: >-
+        Queues a job and returns the application with it in last_action. Fails
+        with operation_in_progress or no_active_deployment.
+      responses:
+        '202':
+          description: Queued
+          content:
+            application/json:
+              schema: { $ref: '#/components/schemas/Application' }
+        default: { $ref: '#/components/responses/Problem' }
+
+  /applications/{applicationId}/volumes:
+    parameters:
+      - { name: applicationId, in: path, required: true, schema: { type: string, format: uuid } }
+    get:
+      operationId: listVolumes
+      responses:
+        '200':
+          description: OK
+          content:
+            application/json:
+              schema: { $ref: '#/components/schemas/VolumeList' }
+        default: { $ref: '#/components/responses/Problem' }
+    post:
+      operationId: createVolume
+      description: >-
+        Takes effect at the next deployment. Fails with already_exists for a
+        used name or mount path.
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema: { $ref: '#/components/schemas/CreateVolumeRequest' }
+      responses:
+        '201':
+          description: Created
+          content:
+            application/json:
+              schema: { $ref: '#/components/schemas/Volume' }
+        default: { $ref: '#/components/responses/Problem' }
+
+  /volumes/{volumeId}:
+    parameters:
+      - { name: volumeId, in: path, required: true, schema: { type: string, format: uuid } }
+    delete:
+      operationId: deleteVolume
+      summary: Delete a volume and its data
+      description: >-
+        The application must be stopped or not deployed, otherwise
+        resource_in_use. The volume is listed with deleting true until the agent
+        confirms. The application then becomes not_deployed.
+      responses:
+        '202':
+          description: Queued
+          content:
+            application/json:
+              schema: { $ref: '#/components/schemas/Volume' }
+        default: { $ref: '#/components/responses/Problem' }
+
 components:
   securitySchemes:
     sessionCookie:
@@ -969,7 +1068,7 @@ components:
 
     Application:
       type: object
-      required: [id, project_id, server_id, name, slug, status, observed_at, active_deployment, pending_changes, rollout_strategy, created_at, git_url, git_branch, git_credential_id, context_dir, dockerfile_path, container_port, health_path, health_timeout_seconds, memory_mb, cpu_millis]
+      required: [id, project_id, server_id, name, slug, status, observed_at, last_action, active_deployment, pending_changes, rollout_strategy, created_at, git_url, git_branch, git_credential_id, context_dir, dockerfile_path, container_port, health_path, health_timeout_seconds, memory_mb, cpu_millis]
       properties:
         id: { type: string, format: uuid }
         project_id: { type: string, format: uuid }
@@ -978,6 +1077,7 @@ components:
         slug: { type: string }
         status: { type: string, enum: [not_deployed, running, unhealthy, crashed, stopped, unknown] }
         observed_at: { type: string, format: date-time, nullable: true }
+        last_action: { allOf: [ { $ref: '#/components/schemas/ApplicationAction' } ], nullable: true }
         active_deployment: { allOf: [ { $ref: '#/components/schemas/Deployment' } ], nullable: true }
         pending_changes: { type: boolean }
         rollout_strategy: { type: string, enum: [start_first, stop_first] }
@@ -992,6 +1092,49 @@ components:
         health_timeout_seconds: { type: integer, minimum: 5, maximum: 600 }
         memory_mb: { type: integer, minimum: 32 }
         cpu_millis: { type: integer, minimum: 50 }
+
+    ApplicationAction:
+      description: The latest start, stop, restart or volume removal.
+      type: object
+      required: [type, status, error, created_at, finished_at]
+      properties:
+        type: { type: string, enum: [start, stop, restart, remove_volume] }
+        status: { type: string, enum: [pending, dispatched, running, succeeded, failed, cancelled] }
+        error: { allOf: [ { $ref: '#/components/schemas/ActionError' } ], nullable: true }
+        created_at: { type: string, format: date-time }
+        finished_at: { type: string, format: date-time, nullable: true }
+
+    ActionError:
+      type: object
+      required: [code, message]
+      properties:
+        code: { type: string }
+        message: { type: string }
+
+    Volume:
+      type: object
+      required: [id, application_id, name, mount_path, deleting, created_at]
+      properties:
+        id: { type: string, format: uuid }
+        application_id: { type: string, format: uuid }
+        name: { type: string }
+        mount_path: { type: string }
+        deleting: { type: boolean }
+        created_at: { type: string, format: date-time }
+
+    VolumeList:
+      type: object
+      required: [items]
+      properties:
+        items: { type: array, items: { $ref: '#/components/schemas/Volume' } }
+
+    CreateVolumeRequest:
+      type: object
+      additionalProperties: false
+      required: [name, mount_path]
+      properties:
+        name: { type: string, minLength: 1, maxLength: 40 }
+        mount_path: { type: string, minLength: 2, maxLength: 255 }
 
     ApplicationList:
       type: object
