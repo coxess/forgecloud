@@ -72,6 +72,19 @@ func (s *Service) List(ctx context.Context, p authz.Principal, limit int, before
 	return list, more, nil
 }
 
+// CredentialChoices lists the credentials of a project that the user may pick
+// for an application. It is nil for viewers.
+func (s *Service) CredentialChoices(ctx context.Context, project Project) ([]Credential, error) {
+	if project.Role != authz.Developer && project.Role != authz.Owner {
+		return nil, nil
+	}
+	list, err := s.store.ListCredentials(ctx, project.ID)
+	if err != nil {
+		return nil, fmt.Errorf("list git credentials: %w", err)
+	}
+	return append([]Credential{}, list...), nil
+}
+
 // Get returns one project.
 func (s *Service) Get(ctx context.Context, p authz.Principal, id uuid.UUID) (Project, error) {
 	project, err := s.Authorize(ctx, p, authz.ProjectRead, id)

@@ -89,6 +89,16 @@ func TestApplicationSettingsAndSecrets(t *testing.T) {
 	app := basePath + "/applications/" + f.application.String()
 	projectPath := basePath + "/projects/" + f.project.String()
 
+	details := decode[apiv1.Project](t, e.do(request{method: "GET", path: projectPath, cookie: admin}))
+	if c := details.GitCredentials; c == nil || len(*c) != 1 || (*c)[0].Host != "github.com" {
+		t.Errorf("credential summary = %v", c)
+	}
+	viewer, viewerID := e.signIn("viewer@example.com", authz.Member)
+	e.apps.SetRole(f.project, viewerID, authz.Viewer)
+	if d := decode[apiv1.Project](t, e.do(request{method: "GET", path: projectPath, cookie: viewer})); d.GitCredentials != nil {
+		t.Errorf("a viewer sees %v", *d.GitCredentials)
+	}
+
 	got := e.do(request{method: "GET", path: app, cookie: admin})
 	a := decode[apiv1.Application](t, got)
 	if a.Status != "not_deployed" || a.RolloutStrategy != "start_first" || a.MemoryMb != 512 || a.ContextDir != "." || a.PendingChanges {

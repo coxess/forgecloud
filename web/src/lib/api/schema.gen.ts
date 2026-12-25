@@ -586,6 +586,14 @@ export interface components {
             role: "owner" | "developer" | "viewer";
             /** Format: date-time */
             created_at: string;
+            /** @description Credentials to choose from, in project details for developers and owners. */
+            git_credentials?: components["schemas"]["GitCredentialSummary"][];
+        };
+        GitCredentialSummary: {
+            /** Format: uuid */
+            id: string;
+            name: string;
+            host: string;
         };
         ProjectList: {
             items: components["schemas"]["Project"][];

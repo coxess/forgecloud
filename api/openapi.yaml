@@ -897,6 +897,18 @@ components:
         slug: { type: string }
         role: { type: string, enum: [owner, developer, viewer] }
         created_at: { type: string, format: date-time }
+        git_credentials:
+          description: Credentials to choose from, in project details for developers and owners.
+          type: array
+          items: { $ref: '#/components/schemas/GitCredentialSummary' }
+
+    GitCredentialSummary:
+      type: object
+      required: [id, name, host]
+      properties:
+        id: { type: string, format: uuid }
+        name: { type: string }
+        host: { type: string }
 
     ProjectList:
       type: object

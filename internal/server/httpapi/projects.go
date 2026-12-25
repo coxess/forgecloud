@@ -65,7 +65,19 @@ func (h *handlers) GetProject(ctx context.Context, req apiv1.GetProjectRequestOb
 	if err != nil {
 		return nil, err
 	}
-	return apiv1.GetProject200JSONResponse(projectDTO(p)), nil
+	choices, err := h.api.projects.CredentialChoices(ctx, p)
+	if err != nil {
+		return nil, err
+	}
+	dto := projectDTO(p)
+	if choices != nil {
+		summaries := make([]apiv1.GitCredentialSummary, len(choices))
+		for i, c := range choices {
+			summaries[i] = apiv1.GitCredentialSummary{Id: c.ID, Name: c.Name, Host: c.Host}
+		}
+		dto.GitCredentials = &summaries
+	}
+	return apiv1.GetProject200JSONResponse(dto), nil
 }
 
 // ListProjectServers implements apiv1.StrictServerInterface.

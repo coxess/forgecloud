@@ -111,6 +111,7 @@ Planned for routing work: local certificates from Caddy's internal CA, `*.localh
 | `FORGECLOUD_HTTP_ADDR` | API listener | `127.0.0.1:8080` |
 | `FORGECLOUD_AGENT_ADDR` | gRPC listener | `:7443` |
 | `FORGECLOUD_METRICS_ADDR` | Metrics listener | `127.0.0.1:9090` |
+| `FORGECLOUD_ACME_EMAIL` | Contact address servers give certificate authorities | empty |
 | `FORGECLOUD_LOG_LEVEL` | Log level | `info` |
 | `FORGECLOUD_DEV_MODE` | Allows HTTP on localhost | `false` |
 | `FORGECLOUD_TRUSTED_PROXIES` | Comma separated addresses or CIDR ranges whose `X-Forwarded-For` is believed, or `none` | `127.0.0.0/8,::1/128` |
@@ -118,7 +119,7 @@ Planned for routing work: local certificates from Caddy's internal CA, `*.localh
 
 `serve` reads all of these. `migrate` needs the database URL file, `admin create-ca` the master key and CA directory, and `admin create-bootstrap-token` the database URL file. The key file holds one `<id>:<base64 of 32 bytes>` per line, and the highest ID encrypts new values.
 
-`FORGECLOUD_DNS_RESOLVERS` (domain checks) and `OTEL_EXPORTER_OTLP_ENDPOINT` (tracing) are planned and currently ignored.
+`FORGECLOUD_DNS_RESOLVERS` lists the DNS servers of the domain checks, as IP addresses with an optional port, separated by commas. Without it the system resolver is used. `OTEL_EXPORTER_OTLP_ENDPOINT` (tracing) is planned and currently ignored.
 
 In the production Compose network the listeners bind to the container's interface and are not published, except for port 7443.
 
