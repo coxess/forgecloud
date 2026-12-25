@@ -133,6 +133,7 @@ export function createPhase2Mock(fail: Fail, servers: () => Schemas['Server'][])
           observed_at: null,
           active_deployment: null,
           pending_changes: false,
+          last_action: null,
           rollout_strategy: 'start_first',
           created_at: new Date().toISOString(),
         };

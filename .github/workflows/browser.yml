@@ -1,0 +1,74 @@
+name: browser
+
+# Milestone M1 through the dashboard with Playwright: the real server with
+# PostgreSQL, the real installer and agent, and real Docker.
+on:
+  workflow_dispatch:
+  push:
+    branches: [main]
+    paths-ignore:
+      - docs/**
+
+permissions:
+  contents: read
+
+jobs:
+  m1:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 30
+    services:
+      postgres:
+        image: postgres:18.7@sha256:5bf055c7e002b432aea71501b03b09c53097f68e4456a87529efb48637fae579
+        env:
+          POSTGRES_PASSWORD: ci-only-password
+        ports:
+          - 5432:5432
+        options: >-
+          --health-cmd pg_isready --health-interval 5s
+          --health-timeout 5s --health-retries 20
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+      - uses: actions/setup-go@d8cbb8045d7f43706b9177cceb36c1f91a6644d5 # v7.1.0
+        with:
+          go-version-file: go.mod
+      - uses: oven-sh/setup-bun@0c5077e51419868618aeaa5fe8019c62421857d6 # v2.2.0
+      - name: Build the server, the agent downloads and the dashboard
+        run: |
+          sh deploy/install/build-agent.sh "$RUNNER_TEMP/dist"
+          cp deploy/install/agent.sh "$RUNNER_TEMP/dist/"
+          CGO_ENABLED=0 go build -o "$RUNNER_TEMP/dist/forgecloud-server" ./cmd/forgecloud-server
+          (cd web && bun install --frozen-lockfile && bun run build)
+      - name: Install Playwright
+        working-directory: test/browser
+        run: |
+          bun install --frozen-lockfile
+          bun run tsc --noEmit
+          npx playwright install --with-deps chromium
+          sudo apt-get install -y libnss3-tools
+      - name: Prepare the host like a fresh Ubuntu server
+        run: |
+          # Some runner images already hold 80 or 443, which Caddy publishes.
+          sudo fuser -k 80/tcp 443/tcp || true
+          sudo sysctl -w kernel.apparmor_restrict_unprivileged_userns=1
+      - name: M1 in the browser
+        env:
+          E2E_DATABASE_URL: postgres://postgres:ci-only-password@localhost:5432/postgres?sslmode=disable
+          E2E_GIT_URL: https://github.com/${{ github.repository }}.git
+          E2E_GIT_BRANCH: ${{ github.ref_name }}
+        run: E2E_BIN="$RUNNER_TEMP/dist" sh test/browser/run.sh
+      - name: Host state after a failure
+        if: failure()
+        run: |
+          tail -n 100 test/browser/logs/*.log || true
+          sudo journalctl -u forgecloud-agent --no-pager | tail -200
+          sudo docker ps -a
+          sudo docker logs --tail 100 forgecloud-caddy || true
+      - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        if: failure()
+        with:
+          name: playwright
+          path: |
+            test/browser/test-results
+            test/browser/playwright-report
+            test/browser/logs
+          retention-days: 7
