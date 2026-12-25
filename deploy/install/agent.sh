@@ -29,6 +29,7 @@ STATUS_FILE=$STATE_DIR/status.json
 BINARY=$ROOT/usr/local/bin/forgecloud-agent
 UNIT=forgecloud-agent.service
 UNIT_FILE=$ROOT/etc/systemd/system/$UNIT
+APPARMOR_FILE=$ROOT/etc/apparmor.d/forgecloud-buildkit
 TTY=$ROOT/dev/tty
 
 SERVER= CA_PIN= TOKEN_FILE= DOWNLOAD_URL= INSTALL_DOCKER= REENROLL=
@@ -449,12 +450,44 @@ NoNewPrivileges=true
 ProtectSystem=strict
 StateDirectory=forgecloud-agent
 StateDirectoryMode=0700
+RuntimeDirectory=forgecloud-agent
+RuntimeDirectoryMode=0700
+# iptables locks this file. It must exist before the sandbox is set up, and "+"
+# creates it outside of it.
+ExecStartPre=+/usr/bin/touch /run/xtables.lock
+ReadWritePaths=/run/xtables.lock
 ProtectHome=true
 PrivateTmp=true
 
 [Install]
 WantedBy=multi-user.target
 UNIT
+}
+
+# The same as deploy/images/apparmor/forgecloud-buildkit, which a test checks.
+# Without it, a host that restricts user namespaces cannot build.
+install_apparmor() {
+	if ! have apparmor_parser; then
+		warn "apparmor_parser is missing, so the build profile is not loaded."
+		return 0
+	fi
+	[ -d "$ROOT/etc/apparmor.d" ] || install -d -m 0755 "$ROOT/etc/apparmor.d"
+	write_file "$APPARMOR_FILE" 0644 <<'PROFILE'
+# AppArmor profile of the builder container on hosts that restrict unprivileged
+# user namespaces, such as Ubuntu 24.04. It confines nothing more than
+# "unconfined" does and grants one thing: creating user namespaces. The
+# restriction stays in force for everything else on the host.
+#
+# Load it with: apparmor_parser -r /etc/apparmor.d/forgecloud-buildkit
+abi <abi/4.0>,
+include <tunables/global>
+
+profile forgecloud-buildkit flags=(unconfined) {
+  userns,
+}
+PROFILE
+	apparmor_parser -r "$APPARMOR_FILE" ||
+		warn "cannot load $APPARMOR_FILE, so builds may fail on this server."
 }
 
 backup() {
@@ -491,6 +524,7 @@ install_files() {
 	write_env
 	backup "$UNIT_FILE" unit
 	write_unit
+	install_apparmor
 }
 
 # restore_previous puts an upgraded installation back. A new identity belongs to

@@ -91,7 +91,8 @@ esac`,
 case "$*" in
 install*docker-ce=*) cp "$FAKE/docker" "$FAKE/../bin/docker" ;;
 esac`,
-	"dpkg": `echo arm64`,
+	"apparmor_parser": `echo "apparmor_parser $*" >>"$FAKE/calls"`,
+	"dpkg":            `echo arm64`,
 	"dpkg-query": `for package; do :; done
 grep -qsx "$package" "$FAKE/packages" || exit 1
 echo installed`,
@@ -568,6 +569,18 @@ func TestFreshInstall(t *testing.T) {
 	}
 	if got := h.content(unitFile); got != string(unit) {
 		t.Errorf("unit:\n%s", got)
+	}
+
+	profile, err := os.ReadFile("../images/apparmor/forgecloud-buildkit")
+	if err != nil {
+		t.Fatal(err)
+	}
+	const installedProfile = "etc/apparmor.d/forgecloud-buildkit"
+	if got := h.content(installedProfile); got != string(profile) {
+		t.Errorf("apparmor profile:\n%s", got)
+	}
+	if got := h.callsOf("apparmor_parser "); !slices.Equal(got, []string{"apparmor_parser -r " + filepath.Join(h.root, installedProfile)}) {
+		t.Errorf("apparmor calls %q", got)
 	}
 
 	// The defaults of internal/agent/policy.

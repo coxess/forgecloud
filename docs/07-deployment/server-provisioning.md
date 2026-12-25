@@ -23,7 +23,7 @@ Projects, the Caddy proxy and firewall rules arrive with deployments. Today the 
 1. Checks every requirement and stops with a specific message before changing anything.
 2. Asks before installing Docker from Docker's official repository if it is missing.
 3. Downloads the agent for the architecture and verifies its checksum.
-4. Creates directories, a systemd unit and default `policy.json`.
+4. Creates directories, a systemd unit and default `policy.json`, and loads the AppArmor profile of the builder.
 5. Enrols, starts the service and confirms the connection.
 6. The agent then creates its networks, firewall rules and Caddy container.
 
@@ -52,7 +52,7 @@ forgecloud-agent version
 
 ## systemd
 
-The unit uses `Restart=always`, starts after Docker, and sets `NoNewPrivileges`, `ProtectSystem=strict` with explicit writable paths, `ProtectHome` and `PrivateTmp`. These reduce accidents, but do not contain a process that controls Docker.
+The unit uses `Restart=always`, starts after Docker, and sets `NoNewPrivileges`, `ProtectSystem=strict` with explicit writable paths (the state directory, the runtime directory `/run/forgecloud-agent` for build credentials and the `iptables` lock), `ProtectHome` and `PrivateTmp`. These reduce accidents, but do not contain a process that controls Docker.
 
 ## Removal
 

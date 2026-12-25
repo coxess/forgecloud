@@ -16,6 +16,12 @@ NoNewPrivileges=true
 ProtectSystem=strict
 StateDirectory=forgecloud-agent
 StateDirectoryMode=0700
+RuntimeDirectory=forgecloud-agent
+RuntimeDirectoryMode=0700
+# iptables locks this file. It must exist before the sandbox is set up, and "+"
+# creates it outside of it.
+ExecStartPre=+/usr/bin/touch /run/xtables.lock
+ReadWritePaths=/run/xtables.lock
 ProtectHome=true
 PrivateTmp=true
 
