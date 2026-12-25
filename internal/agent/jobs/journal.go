@@ -106,6 +106,22 @@ func (j *Journal) Accept(offer *agentv1.JobOffer) (Entry, bool, error) {
 	return entry, false, j.write(entry)
 }
 
+// Get returns a journaled job, or ErrUnknownJob.
+func (j *Journal) Get(id string) (Entry, error) {
+	if !jobID.MatchString(id) {
+		return Entry{}, fmt.Errorf("invalid job ID %q", id)
+	}
+	j.mu.Lock()
+	defer j.mu.Unlock()
+	return j.read(id)
+}
+
+// Unfinished lists jobs without a result, oldest first.
+func (j *Journal) Unfinished() ([]Entry, error) {
+	entries, err := j.entries()
+	return slices.DeleteFunc(entries, func(e Entry) bool { return e.Result != nil }), err
+}
+
 // entryFor copies the parts of an offer that may be stored.
 func entryFor(offer *agentv1.JobOffer) (Entry, error) {
 	e := Entry{JobID: offer.GetJobId()}

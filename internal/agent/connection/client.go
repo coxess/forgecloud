@@ -62,6 +62,22 @@ type Docker interface {
 	ServerVersion(ctx context.Context) (string, error)
 }
 
+// Handler executes what the Control Plane asks for. Offer, Cancel, Routes,
+// StartTail and StopTail must not wait for the work they start.
+type Handler interface {
+	Offer(offer *agentv1.JobOffer, serverID string)
+	Cancel(jobID string)
+	Routes(snapshot *agentv1.RouteSnapshot)
+	StartTail(msg *agentv1.StartLogTail)
+	StopTail(tailID string)
+	// Outbox carries messages to send.
+	Outbox() <-chan *agentv1.AgentMessage
+	Containers(ctx context.Context) []*agentv1.ContainerState
+	AppliedGeneration() uint64
+	// Session runs beside one stream, for uploads, until ctx ends.
+	Session(ctx context.Context, client agentv1.AgentServiceClient)
+}
+
 // Timings are the protocol's intervals. A zero field takes its default.
 type Timings struct {
 	Heartbeat        time.Duration // 15 s
@@ -120,6 +136,8 @@ type Options struct {
 	Sampler Sampler
 	// Docker is optional. Without it Docker is reported as unavailable.
 	Docker Docker
+	// Handler is optional. Without it every job is rejected.
+	Handler Handler
 	// Info describes this host in Hello. DockerVersion is filled in here, and
 	// the protocol version too.
 	Info    *agentv1.AgentInfo
@@ -366,6 +384,12 @@ func (c *Client) serve(ctx, streamCtx context.Context, cancel context.CancelCaus
 		return err
 	}
 
+	var outbox <-chan *agentv1.AgentMessage
+	if c.o.Handler != nil {
+		outbox = c.o.Handler.Outbox()
+		wg.Go(func() { c.o.Handler.Session(streamCtx, client) })
+	}
+
 	beat := time.NewTicker(c.o.Timings.Heartbeat)
 	defer beat.Stop()
 	renewTick := time.NewTicker(c.o.Timings.RenewCheck)
@@ -390,6 +414,10 @@ func (c *Client) serve(ctx, streamCtx context.Context, cancel context.CancelCaus
 			return endError(err)
 		case msg := <-received:
 			if err := c.handle(msg, send); err != nil {
+				return err
+			}
+		case msg := <-outbox:
+			if err := send(msg); err != nil {
 				return err
 			}
 		case <-beat.C:
@@ -436,9 +464,28 @@ func closeStream(stream agentStream, received <-chan *agentv1.ControlMessage, en
 
 // handle acts on one message from the Control Plane.
 func (c *Client) handle(msg *agentv1.ControlMessage, send func(*agentv1.AgentMessage) error) error {
+	if c.o.Handler != nil {
+		switch body := msg.GetBody().(type) {
+		case *agentv1.ControlMessage_JobOffer:
+			c.o.Handler.Offer(body.JobOffer, c.identity.Load().ServerID)
+			return nil
+		case *agentv1.ControlMessage_CancelJob:
+			c.o.Handler.Cancel(body.CancelJob.GetJobId())
+			return nil
+		case *agentv1.ControlMessage_RouteSnapshot:
+			c.o.Handler.Routes(body.RouteSnapshot)
+			return nil
+		case *agentv1.ControlMessage_StartLogTail:
+			c.o.Handler.StartTail(body.StartLogTail)
+			return nil
+		case *agentv1.ControlMessage_StopLogTail:
+			c.o.Handler.StopTail(body.StopLogTail.GetTailId())
+			return nil
+		}
+	}
 	switch body := msg.GetBody().(type) {
 	case *agentv1.ControlMessage_JobOffer:
-		// Executing jobs is not implemented yet, so no offer is accepted.
+		// Without a handler nothing can be executed.
 		offer := body.JobOffer
 		c.o.Logger.Info("rejected a job offer", "job_id", offer.GetJobId(), "code", "unsupported_job")
 		return send(&agentv1.AgentMessage{Body: &agentv1.AgentMessage_JobRejected{JobRejected: &agentv1.JobRejected{
@@ -482,7 +529,12 @@ func (c *Client) hello(ctx context.Context) *agentv1.AgentMessage {
 	if err != nil {
 		c.o.Logger.Error("read job journal", "error", err)
 	}
-	return &agentv1.AgentMessage{Body: &agentv1.AgentMessage_Hello{Hello: &agentv1.Hello{Info: info, Jobs: jobs}}}
+	out := &agentv1.Hello{Info: info, Jobs: jobs}
+	if c.o.Handler != nil {
+		out.AppliedRouteGeneration = c.o.Handler.AppliedGeneration()
+		out.Containers = c.o.Handler.Containers(ctx)
+	}
+	return &agentv1.AgentMessage{Body: &agentv1.AgentMessage_Hello{Hello: out}}
 }
 
 func (c *Client) heartbeat(ctx context.Context) *agentv1.AgentMessage {
@@ -496,6 +548,9 @@ func (c *Client) heartbeat(ctx context.Context) *agentv1.AgentMessage {
 		ctx, cancel := context.WithTimeout(ctx, 3*time.Second)
 		defer cancel()
 		beat.DockerAvailable = c.o.Docker.Ping(ctx) == nil
+		if c.o.Handler != nil && beat.DockerAvailable {
+			beat.Containers = c.o.Handler.Containers(ctx)
+		}
 	}
 	return &agentv1.AgentMessage{Body: &agentv1.AgentMessage_Heartbeat{Heartbeat: beat}}
 }

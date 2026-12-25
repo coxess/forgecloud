@@ -49,8 +49,14 @@ func (a *app) serve(ctx context.Context, args []string) error {
 	}
 	defer docker.Close()
 
+	work, err := newWorker(state, journal, docker, limits, logger)
+	if err != nil {
+		return err
+	}
+
 	status := filepath.Join(state, filepath.Base(statusPath))
 	client, err := connection.New(connection.Options{
+		Handler: work.executor,
 		Server:  s.server,
 		Store:   connection.NewStore(a.path(identityDir)),
 		Journal: journal,
@@ -74,6 +80,13 @@ func (a *app) serve(ctx context.Context, args []string) error {
 	logger.Info("agent starting", "version", version.Version, "control_plane", s.server, "policy", limits)
 
 	ctx, cancel := context.WithCancel(ctx)
+	stopped := work.start(ctx)
+	// Jobs are interrupted before the monitor ends and Docker is closed.
+	defer func() {
+		cancel()
+		work.executor.Close()
+		<-stopped
+	}()
 	pruned := make(chan struct{})
 	go func() {
 		defer close(pruned)
