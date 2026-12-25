@@ -58,3 +58,32 @@ func TestApply(t *testing.T) {
 		}
 	}
 }
+
+// A certificate is issued after the load, and a load before Caddy runs fails.
+// Refresh reports the first and retries the second.
+func TestRefresh(t *testing.T) {
+	var loadErr error = errors.New("caddy is not running")
+	valid := false
+	r := &Router{
+		Store: &memory{},
+		Load:  func(context.Context, []byte) error { return loadErr },
+		Probe: func(_ context.Context, host string) *agentv1.CertificateState {
+			return &agentv1.CertificateState{Hostname: host, Valid: valid}
+		},
+	}
+	if got := r.Refresh(t.Context()); got != nil {
+		t.Fatalf("without routes: %v", got)
+	}
+	r.Apply(t.Context(), &agentv1.RouteSnapshot{Generation: 1, Routes: []*agentv1.Route{{Hostname: "a.example.com", ApplicationId: "app"}}})
+	if got := r.Refresh(t.Context()); got.GetError() == "" {
+		t.Fatalf("still failing: %v", got)
+	}
+	loadErr = nil
+	if got := r.Refresh(t.Context()); got.GetError() != "" || r.Generation() != 1 || got.GetCertificates()[0].GetValid() {
+		t.Fatalf("retry: %v, generation %d", got, r.Generation())
+	}
+	valid = true
+	if got := r.Refresh(t.Context()); !got.GetCertificates()[0].GetValid() || got.GetGeneration() != 1 {
+		t.Fatalf("probe again: %v", got)
+	}
+}

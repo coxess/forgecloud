@@ -47,6 +47,9 @@ type Options struct {
 	Logger  *slog.Logger
 }
 
+// routeRefresh is how often routes are retried and certificates probed again.
+const routeRefresh = 30 * time.Second
+
 var (
 	errCancelled = errors.New("cancelled by a user")
 	errShutdown  = errors.New("the agent is stopping")
@@ -481,12 +484,19 @@ func (e *Executor) Routes(s *agentv1.RouteSnapshot) {
 }
 
 func (e *Executor) applyRoutes() {
+	refresh := time.NewTicker(routeRefresh)
+	defer refresh.Stop()
 	for {
+		var applied *agentv1.RoutesApplied
 		select {
 		case <-e.ctx.Done():
 			return
 		case s := <-e.routes:
-			applied := e.o.Router.Apply(e.ctx, s)
+			applied = e.o.Router.Apply(e.ctx, s)
+		case <-refresh.C:
+			applied = e.o.Router.Refresh(e.ctx)
+		}
+		if applied != nil {
 			e.send(&agentv1.AgentMessage{Body: &agentv1.AgentMessage_RoutesApplied{RoutesApplied: applied}})
 		}
 	}

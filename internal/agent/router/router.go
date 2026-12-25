@@ -152,6 +152,8 @@ type Router struct {
 	Probe func(ctx context.Context, hostname string) *agentv1.CertificateState
 
 	mu sync.Mutex
+	// failed is the last snapshot, if it could not be applied.
+	failed *agentv1.RouteSnapshot
 }
 
 // Generation is the generation of the applied snapshot.
@@ -168,6 +170,28 @@ func (r *Router) Generation() uint64 {
 func (r *Router) Apply(ctx context.Context, s *agentv1.RouteSnapshot) *agentv1.RoutesApplied {
 	r.mu.Lock()
 	defer r.mu.Unlock()
+	return r.apply(ctx, s)
+}
+
+// Refresh retries a snapshot that could not be applied, for example because
+// Caddy did not run yet. Otherwise it probes the certificates again, since they
+// are issued after the load and can expire later. It returns nil when there is
+// nothing to report.
+func (r *Router) Refresh(ctx context.Context) *agentv1.RoutesApplied {
+	r.mu.Lock()
+	defer r.mu.Unlock()
+	if r.failed != nil {
+		return r.apply(ctx, r.failed)
+	}
+	s, err := r.Store.Snapshot()
+	if err != nil || len(s.GetRoutes()) == 0 {
+		return nil
+	}
+	return &agentv1.RoutesApplied{Generation: s.GetGeneration(), Certificates: r.certificates(ctx, s)}
+}
+
+func (r *Router) apply(ctx context.Context, s *agentv1.RouteSnapshot) *agentv1.RoutesApplied {
+	offered := s
 	out := &agentv1.RoutesApplied{Generation: s.GetGeneration()}
 	err := func() error {
 		held, err := r.Store.Snapshot()
@@ -187,15 +211,23 @@ func (r *Router) Apply(ctx context.Context, s *agentv1.RouteSnapshot) *agentv1.R
 		return r.Store.SaveSnapshot(s)
 	}()
 	if err != nil {
+		r.failed = offered
 		out.Error = err.Error()
 		return out
 	}
+	r.failed = nil
+	out.Certificates = r.certificates(ctx, s)
+	return out
+}
+
+func (r *Router) certificates(ctx context.Context, s *agentv1.RouteSnapshot) []*agentv1.CertificateState {
 	probe := r.Probe
 	if probe == nil {
 		probe = LocalProbe
 	}
+	var out []*agentv1.CertificateState
 	for _, route := range s.GetRoutes() {
-		out.Certificates = append(out.Certificates, probe(ctx, route.GetHostname()))
+		out = append(out, probe(ctx, route.GetHostname()))
 	}
 	return out
 }
