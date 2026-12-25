@@ -24,12 +24,13 @@ M1 also requires that a deliberately broken second deployment leaves the first v
 
 **M1 is not reached yet.** The nine steps and the broken second deployment pass over HTTP in [`test/e2e`](../../test/e2e/m1_test.go), run by the `e2e` workflow on one Ubuntu 24.04 GitHub runner (amd64) with PostgreSQL, the real server, the real installer and agent, and real Docker.
 
-What that run does not show:
+They also pass in a browser: [`test/browser`](../../test/browser/m1.spec.ts), run by the `browser` workflow on the same kind of runner, drives the dashboard with Playwright in Chromium. The test trusts its own two certificate authorities, adds the enrolment token file to the install command, and restarts the agent once so it reads Caddy's CA.
 
-- The browser. Every step uses the API and the WebSocket, not the dashboard.
+What these runs do not show:
+
 - Two fresh machines. The Control Plane and the managed server share one runner, which is not a clean install and already has Docker.
 - Public DNS and a public certificate authority. A test DNS server answers for the domain, and Caddy issues the certificate from its local CA, which the host is told to trust.
-- The production front end of the Control Plane. A small TLS proxy inside the test stands in for it.
+- The production front end of the Control Plane. A small TLS proxy inside each test stands in for it.
 - arm64, Debian 13 and a private repository.
 
 ## Later milestones
