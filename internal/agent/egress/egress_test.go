@@ -12,7 +12,9 @@ import (
 
 type network struct{ err error }
 
-func (n network) EgressEnsureNetwork(context.Context, string, string, netip.Prefix) error { return n.err }
+func (n network) EgressEnsureNetwork(context.Context, string, string, netip.Prefix) error {
+	return n.err
+}
 
 // firewall holds the rules of the shared chains, as iptables -S prints them.
 type firewall struct {
