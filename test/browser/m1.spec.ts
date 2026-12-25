@@ -250,7 +250,8 @@ test('milestone M1 and the Phase 3 actions in the browser', async ({ page }) => 
     await expect
       .poll(
         async () => {
-          const { last_action: action } = await (await page.request.get(api)).json();
+          // In the page, because Node does not trust the certificate of the front.
+          const { last_action: action } = await page.evaluate(async (url) => (await fetch(url)).json(), api);
           return `${action?.type} ${action?.status} ${action?.error?.message ?? ''}`.trim();
         },
         { timeout: 2 * 60_000 },
