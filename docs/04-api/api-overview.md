@@ -19,8 +19,6 @@ Outside `/api/v1` the server also serves:
 | `GET /install/{file}` | API | `agent.sh`, `forgecloud-agent-linux-{amd64,arm64}` and their `.sha256` |
 | `/metrics` | Metrics | Prometheus metrics |
 
-Idempotency and the WebSocket below are not implemented yet.
-
 ## Authentication
 
 A session cookie authenticates every endpoint except those listed as public in [authentication](authentication.md). Bearer tokens are a later feature.

@@ -22,12 +22,17 @@ import (
 
 	"github.com/getkin/kin-openapi/openapi3"
 	"github.com/getkin/kin-openapi/openapi3filter"
+	"github.com/google/uuid"
 	nethttpmiddleware "github.com/oapi-codegen/nethttp-middleware"
 
 	"github.com/coxess/forgecloud/internal/gen/apiv1"
 	"github.com/coxess/forgecloud/internal/server/apperr"
+	"github.com/coxess/forgecloud/internal/server/applications"
 	"github.com/coxess/forgecloud/internal/server/audit"
+	"github.com/coxess/forgecloud/internal/server/deployments"
+	"github.com/coxess/forgecloud/internal/server/domains"
 	"github.com/coxess/forgecloud/internal/server/identity"
+	"github.com/coxess/forgecloud/internal/server/projects"
 	"github.com/coxess/forgecloud/internal/server/ratelimit"
 	"github.com/coxess/forgecloud/internal/server/servers"
 	"github.com/coxess/forgecloud/internal/shared/secret"
@@ -56,6 +61,16 @@ const (
 type Options struct {
 	Identity *identity.Service
 	Servers  *servers.Service
+
+	Projects     *projects.Service
+	Applications *applications.Service
+	Domains      *domains.Service
+	// ActiveDeployment, if set, describes the deployment an application runs.
+	ActiveDeployment func(context.Context, uuid.UUID) (*apiv1.Deployment, error)
+	// Deployments serves deployments and their logs. Nil answers them with 503.
+	Deployments *deployments.Service
+	// Live enables the WebSocket. It needs Deployments and PublicURL.
+	Live *Live
 	// Ready reports whether the database is reachable and migrated. Nil means
 	// always ready.
 	Ready func(context.Context) error
@@ -75,6 +90,12 @@ type Options struct {
 }
 
 type api struct {
+	deployments      *deployments.Service
+	projects         *projects.Service
+	applications     *applications.Service
+	domains          *domains.Service
+	activeDeployment func(context.Context, uuid.UUID) (*apiv1.Deployment, error)
+
 	identity   *identity.Service
 	servers    *servers.Service
 	ready      func(context.Context) error
@@ -113,7 +134,15 @@ func newAPI(o Options) (*api, error) {
 	if err != nil {
 		return nil, fmt.Errorf("load OpenAPI document: %w", err)
 	}
+	if o.Projects == nil || o.Applications == nil || o.Domains == nil {
+		return nil, errors.New("httpapi: projects, applications and domains are required")
+	}
 	a := &api{
+		projects:         o.Projects,
+		applications:     o.Applications,
+		domains:          o.Domains,
+		activeDeployment: o.ActiveDeployment,
+
 		identity:      o.Identity,
 		servers:       o.Servers,
 		ready:         o.Ready,
@@ -128,6 +157,18 @@ func newAPI(o Options) (*api, error) {
 		reads:         ratelimit.New(readsPerMinute, time.Minute, o.Now),
 		sleep:         sleep,
 		measure:       o.Observe,
+	}
+
+	if o.Deployments != nil {
+		a.deployments = o.Deployments
+		a.activeDeployment = func(ctx context.Context, id uuid.UUID) (*apiv1.Deployment, error) {
+			v, err := o.Deployments.Active(ctx, id)
+			if err != nil {
+				return nil, err
+			}
+			d := deploymentDTO(v)
+			return &d, nil
+		}
 	}
 
 	// Requests are validated against the document after authentication, so
@@ -162,6 +203,13 @@ func newAPI(o Options) (*api, error) {
 
 	mux := http.NewServeMux()
 	mux.Handle(basePath+"/", csrf.Handler(a.limitBody(a.authenticate(validate(keepPatchFields(generated))))))
+	if o.Live != nil && o.Deployments != nil && o.PublicURL != nil {
+		socket := a.socketHandler(*o.Live, origin(o.PublicURL))
+		mux.HandleFunc("GET "+basePath+"/ws", func(w http.ResponseWriter, r *http.Request) {
+			stateFrom(r.Context()).route = "websocket"
+			socket.ServeHTTP(w, r)
+		})
+	}
 	mux.HandleFunc("GET /healthz", a.health)
 	mux.HandleFunc("GET /readyz", a.readiness)
 	mux.HandleFunc("GET /install/{file}", a.install)

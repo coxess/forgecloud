@@ -60,6 +60,8 @@ type Options struct {
 	// HelloTimeout bounds the wait for the first message of a stream. Zero
 	// means 10 s.
 	HelloTimeout time.Duration
+	// Work enables jobs, routes and logs. Nil leaves only the connection.
+	Work *Work
 }
 
 // Gateway serves the enrolment and agent services.
@@ -74,6 +76,7 @@ type Gateway struct {
 	enrolments   *ratelimit.Limiter
 	renewals     *ratelimit.Limiter
 	server       *grpc.Server
+	work         *Work
 	// receivers are the goroutines reading agent streams.
 	receivers sync.WaitGroup
 
@@ -96,6 +99,7 @@ func New(o Options) (*Gateway, error) {
 		host:         o.Host,
 		log:          o.Log,
 		now:          o.Now,
+		work:         o.Work,
 		helloTimeout: o.HelloTimeout,
 		enrolments:   ratelimit.New(enrolmentsPerMinute, time.Minute, o.Now),
 		renewals:     ratelimit.New(renewalsPerHour, time.Hour, o.Now),

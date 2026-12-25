@@ -30,6 +30,7 @@ import (
 	"github.com/coxess/forgecloud/internal/server/audit"
 	"github.com/coxess/forgecloud/internal/server/ca"
 	"github.com/coxess/forgecloud/internal/server/identity"
+	"github.com/coxess/forgecloud/internal/server/jobs/jobstest"
 	"github.com/coxess/forgecloud/internal/server/secrets"
 	"github.com/coxess/forgecloud/internal/server/servertest"
 	"github.com/coxess/forgecloud/internal/shared/pki"
@@ -172,11 +173,19 @@ func startPlane(t *testing.T) *runningPlane {
 	accounts := servertest.NewIdentity(events)
 	ctx, stop := context.WithCancel(context.Background())
 	r.stop = stop
+	fleet := servertest.NewServers(events)
+	teams := servertest.NewApps(events, fleet)
+	queue := jobstest.New()
 	p, err := assemble(ctx, cfg, stores{
-		identity:  accounts,
-		servers:   servertest.NewServers(events),
-		telemetry: servertest.NewMetrics(),
-		audit:     events,
+		projects:     teams,
+		applications: teams,
+		domains:      teams,
+		identity:     accounts,
+		servers:      fleet,
+		telemetry:    servertest.NewMetrics(),
+		audit:        events,
+		jobs:         queue,
+		logs:         queue,
 	}, authority, probes{
 		schema: func(context.Context) error {
 			if r.databaseOff.Load() {

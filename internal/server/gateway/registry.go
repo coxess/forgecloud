@@ -7,6 +7,7 @@ import (
 
 	"github.com/google/uuid"
 
+	agentv1 "github.com/coxess/forgecloud/internal/gen/agentv1"
 	"github.com/coxess/forgecloud/internal/server/servers"
 )
 
@@ -31,6 +32,16 @@ type session struct {
 	serverID uuid.UUID
 	// end closes the stream with a reason.
 	end context.CancelCauseFunc
+	// wake tells the stream to look for work.
+	wake chan struct{}
+	// cancel holds jobs the agent is to stop.
+	cancel chan uuid.UUID
+	// out holds other messages for the agent.
+	out chan *agentv1.ControlMessage
+}
+
+func newSession(serverID uuid.UUID, end context.CancelCauseFunc) *session {
+	return &session{serverID: serverID, end: end, wake: make(chan struct{}, 1), cancel: make(chan uuid.UUID, 16), out: make(chan *agentv1.ControlMessage, 64)}
 }
 
 // NewRegistry returns an empty Registry.
@@ -46,6 +57,44 @@ func (r *Registry) Disconnect(serverID uuid.UUID, reason error) {
 	r.mu.Unlock()
 	if s != nil {
 		s.end(reason)
+	}
+}
+
+// Wake lets the stream of a server look for jobs and route changes. A server
+// that is not connected finds them when it connects.
+func (r *Registry) Wake(serverID uuid.UUID) {
+	if s := r.session(serverID); s != nil {
+		select {
+		case s.wake <- struct{}{}:
+		default:
+		}
+	}
+}
+
+// Cancel asks a connected agent to stop a job. A lost request is repeated when
+// the agent reconnects.
+func (r *Registry) Cancel(serverID, jobID uuid.UUID) {
+	if s := r.session(serverID); s != nil {
+		select {
+		case s.cancel <- jobID:
+		default:
+		}
+	}
+}
+
+func (r *Registry) session(serverID uuid.UUID) *session {
+	r.mu.Lock()
+	defer r.mu.Unlock()
+	return r.sessions[serverID]
+}
+
+// Send passes a message to a connected agent, or drops it.
+func (r *Registry) Send(serverID uuid.UUID, m *agentv1.ControlMessage) {
+	if s := r.session(serverID); s != nil {
+		select {
+		case s.out <- m:
+		default:
+		}
 	}
 }
 

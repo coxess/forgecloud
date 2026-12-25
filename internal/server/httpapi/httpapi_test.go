@@ -27,10 +27,14 @@ import (
 	"github.com/google/uuid"
 
 	"github.com/coxess/forgecloud/internal/gen/apiv1"
+	"github.com/coxess/forgecloud/internal/server/applications"
 	"github.com/coxess/forgecloud/internal/server/audit"
 	"github.com/coxess/forgecloud/internal/server/authz"
 	"github.com/coxess/forgecloud/internal/server/ca"
+	"github.com/coxess/forgecloud/internal/server/domains"
 	"github.com/coxess/forgecloud/internal/server/identity"
+	"github.com/coxess/forgecloud/internal/server/jobs/jobstest"
+	"github.com/coxess/forgecloud/internal/server/projects"
 	"github.com/coxess/forgecloud/internal/server/secrets"
 	"github.com/coxess/forgecloud/internal/server/servers"
 	"github.com/coxess/forgecloud/internal/server/servertest"
@@ -52,6 +56,9 @@ type env struct {
 	servers *servers.Service
 	api     *api
 	spec    routers.Router
+	apps    *servertest.Apps
+	dns     fakeDNS
+	queue   *jobstest.Store
 	// observed collects "method route status" of every request.
 	observed []string
 }
@@ -79,12 +86,20 @@ func newEnv(t *testing.T, change ...func(*Options)) *env {
 	public := &url.URL{Scheme: "https", Host: "forge.example.com"}
 	e.servers = servers.NewService(e.store, authority, telemetry.NewService(e.rows, e.clock.Now), recorder,
 		&servertest.Connections{}, log, e.clock.Now, servers.Config{PublicURL: public, AgentPort: "7443", Version: "0.1.0"})
+	e.apps, e.dns = servertest.NewApps(e.audit, e.store), fakeDNS{}
+	box := secrets.NewBox(ring)
+	teams := projects.NewService(e.apps, box, recorder, e.clock.Now)
 	o := Options{
+		Projects:     teams,
+		Applications: applications.NewService(e.apps, teams, box, recorder, log, e.clock.Now, applications.Config{}),
+		Domains: domains.NewService(e.apps, teams, e.dns, recorder, e.clock.Now,
+			domains.Config{Reserved: public.Hostname()}),
 		Identity: e.auth, Servers: e.servers, PublicURL: public, Log: log, Now: e.clock.Now,
 		Observe: func(method, route string, status int, _ time.Duration) {
 			e.observed = append(e.observed, method+" "+route+" "+strconv.Itoa(status))
 		},
 	}
+	e.withDeployments(&o, box)
 	for _, f := range change {
 		f(&o)
 	}
@@ -320,6 +335,33 @@ func TestEveryOperationByRole(t *testing.T) {
 		"CreateEnrollmentToken": {401, 404, 403, 201},
 		"RevokeServer":          {401, 404, 403, 200},
 		"GetServerMetrics":      {401, 404, 200, 200},
+		// The member is a stranger to the project, or with the grant its
+		// developer.
+		"ListProjects":          {401, 200, 200, 200},
+		"CreateProject":         {401, 201, 201, 201},
+		"GetProject":            {401, 404, 200, 200},
+		"ListProjectServers":    {401, 404, 200, 200},
+		"GrantProjectServer":    {401, 404, 403, 204},
+		"WithdrawProjectServer": {401, 404, 403, 204},
+		"ListGitCredentials":    {401, 404, 403, 200},
+		"CreateGitCredential":   {401, 404, 403, 201},
+		"DeleteGitCredential":   {401, 404, 403, 204},
+		"ListApplications":      {401, 404, 200, 200},
+		"CreateApplication":     {401, 404, 201, 201},
+		"GetApplication":        {401, 404, 200, 200},
+		"UpdateApplication":     {401, 404, 200, 200},
+		"DeleteApplication":     {401, 404, 403, 202},
+		"ListEnvVars":           {401, 404, 200, 200},
+		"UpdateEnvVars":         {401, 404, 200, 200},
+		"ListDomains":           {401, 404, 200, 200},
+		"CreateDomain":          {401, 404, 201, 201},
+		"CheckDomain":           {401, 404, 200, 200},
+		"DeleteDomain":          {401, 404, 204, 204},
+		"ListDeployments":       {401, 404, 200, 200},
+		"CreateDeployment":      {401, 404, 202, 202},
+		"GetDeployment":         {401, 404, 200, 200},
+		"CancelDeployment":      {401, 404, 200, 200},
+		"GetDeploymentLogs":     {401, 404, 200, 200},
 	}
 	spec, err := apiv1.GetSpec()
 	if err != nil {
@@ -339,6 +381,8 @@ func TestEveryOperationByRole(t *testing.T) {
 				e := newEnv(t)
 				admin, _ := e.signIn("admin@example.com", authz.Admin)
 				server := e.createServer(admin, "fra-1").Server.Id
+				f := e.fixture(admin, server, op.OperationID)
+				deployment := e.deployable(admin, f, server, op.OperationID)
 				cookie := ""
 				switch role {
 				case 1, 2:
@@ -346,11 +390,13 @@ func TestEveryOperationByRole(t *testing.T) {
 					cookie, member = e.signIn("dev@example.com", authz.Member)
 					if role == 2 {
 						e.store.Grant(server, member)
+						e.apps.SetRole(f.project, member, authz.Developer)
+						e.queue.Roles[[2]uuid.UUID{f.project, member}] = "developer"
 					}
 				case 3:
 					cookie = admin
 				}
-				in := request{method: method, path: basePath + strings.Replace(path, "{serverId}", server.String(), 1), cookie: cookie}
+				in := request{method: method, path: basePath + strings.Replace(f.fill(path, server), "{deploymentId}", deployment.String(), 1), cookie: cookie}
 				switch op.OperationID {
 				case "Bootstrap":
 					in.body = map[string]any{"token": "x", "email": "a@example.com", "display_name": "A", "password": password}
@@ -360,6 +406,13 @@ func TestEveryOperationByRole(t *testing.T) {
 					in.body = map[string]any{"name": "ams-1", "public_ipv6": "2001:db8::1"}
 				case "UpdateServer":
 					in.body = map[string]any{"name": "fra-2"}
+				default:
+					if op.OperationID == "CreateDeployment" {
+						in.body = map[string]any{"type": "build"}
+					}
+					if body, ok := f.body(op.OperationID, server); ok {
+						in.body = body
+					}
 				}
 				if res := e.do(in); res.Code != status {
 					t.Errorf("%s as role %d: %d %s, want %d", op.OperationID, role, res.Code, res.Body, status)
@@ -768,7 +821,8 @@ func TestPanicsAndFallbacks(t *testing.T) {
 		t.Errorf("sleep: %v", err)
 	}
 
-	handler, err := New(Options{Identity: e.auth, Servers: e.servers, Log: e.api.log, Now: e.clock.Now})
+	handler, err := New(Options{Identity: e.auth, Servers: e.servers, Projects: e.api.projects, Applications: e.api.applications,
+		Domains: e.api.domains, Log: e.api.log, Now: e.clock.Now})
 	if err != nil || handler == nil {
 		t.Fatalf("New: %v", err)
 	}

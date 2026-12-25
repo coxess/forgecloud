@@ -65,7 +65,7 @@ func (s *agentService) Connect(stream connectStream) (result error) {
 		return err
 	}
 
-	current := &session{serverID: id.serverID, end: end}
+	current := newSession(id.serverID, end)
 	if !g.registry.add(current) {
 		return status.Error(codes.Unavailable, errShutdown.Error())
 	}
@@ -83,17 +83,37 @@ func (s *agentService) Connect(stream connectStream) (result error) {
 		log.InfoContext(stream.Context(), "agent disconnected", slog.Any("reason", result))
 	}()
 
+	p := &link{serverID: id.serverID, stream: stream, routes: signed(hello.GetAppliedRouteGeneration())}
+	if err := g.resume(ctx, p, hello); err != nil {
+		if ctx.Err() != nil {
+			return g.closeStream(ctx, stream)
+		}
+		return g.statusOf(ctx, "resume agent jobs", err)
+	}
+
 	expiry := time.NewTimer(id.notAfter.Sub(g.now()))
 	defer expiry.Stop()
 	for {
 		select {
 		case msg := <-messages:
-			err := g.handle(ctx, stream, id, msg)
+			err := g.handle(ctx, p, msg)
 			if ctx.Err() != nil {
 				return g.closeStream(ctx, stream)
 			}
 			if err != nil {
 				return g.statusOf(ctx, "handle agent message", err)
+			}
+		case <-current.wake:
+			if err := g.deliver(ctx, p); err != nil && ctx.Err() == nil {
+				return g.statusOf(ctx, "deliver jobs", err)
+			}
+		case job := <-current.cancel:
+			if err := p.cancel(job.String()); err != nil {
+				return err
+			}
+		case m := <-current.out:
+			if err := p.send(m); err != nil {
+				return err
 			}
 		case err := <-received:
 			if errors.Is(err, io.EOF) {
@@ -165,31 +185,47 @@ func (g *Gateway) closeStream(ctx context.Context, stream connectStream) error {
 }
 
 // handle acts on a message after Hello.
-func (g *Gateway) handle(ctx context.Context, stream connectStream, id agentIdentity, msg *agentv1.AgentMessage) error {
+func (g *Gateway) handle(ctx context.Context, p *link, msg *agentv1.AgentMessage) error {
 	ctx, cancel := context.WithTimeout(ctx, callTimeout)
 	defer cancel()
+	serverID := p.serverID
 	switch body := msg.GetBody().(type) {
 	case *agentv1.AgentMessage_Heartbeat:
-		host := body.Heartbeat.GetHost()
-		if host == nil {
-			return g.servers.Alive(ctx, id.serverID)
+		var err error
+		if host := body.Heartbeat.GetHost(); host != nil {
+			err = g.servers.Heartbeat(ctx, serverID, sample(host))
+		} else {
+			err = g.servers.Alive(ctx, serverID)
 		}
-		return g.servers.Heartbeat(ctx, id.serverID, sample(host))
+		if err != nil || g.work == nil {
+			return err
+		}
+		if err := g.work.Jobs.Observed(ctx, serverID, body.Heartbeat.GetContainers()); err != nil {
+			return err
+		}
+		// Repeats unanswered offers and picks up changes nobody announced.
+		return g.deliver(ctx, p)
 	case *agentv1.AgentMessage_RoutesApplied:
 		applied := body.RoutesApplied
-		return g.servers.RoutesApplied(ctx, id.serverID, signed(applied.GetGeneration()), applied.GetError())
+		if err := g.servers.RoutesApplied(ctx, serverID, signed(applied.GetGeneration()), applied.GetError()); err != nil {
+			return err
+		}
+		return g.certificates(ctx, serverID, applied.GetCertificates())
 	case *agentv1.AgentMessage_JobResult:
-		// Jobs arrive in phase 2, so no result can belong to one. Acknowledging
-		// it lets the agent drop it.
-		g.log.WarnContext(ctx, "result of an unknown job", slog.String("server_id", id.serverID.String()))
-		return stream.Send(&agentv1.ControlMessage{Body: &agentv1.ControlMessage_ResultAck{
+		if g.work != nil {
+			return g.jobMessage(ctx, p, msg)
+		}
+		// Without a job queue no result can belong to a job.
+		return p.send(&agentv1.ControlMessage{Body: &agentv1.ControlMessage_ResultAck{
 			ResultAck: &agentv1.ResultAck{JobId: body.JobResult.GetJobId()},
 		}})
 	case *agentv1.AgentMessage_Hello:
 		return status.Error(codes.InvalidArgument, "Hello was already received")
 	default:
-		// Job messages come with phase 2, and newer agents may send unknown ones.
-		g.log.DebugContext(ctx, "agent message ignored", slog.String("server_id", id.serverID.String()))
+		if g.work != nil {
+			return g.jobMessage(ctx, p, msg)
+		}
+		g.log.DebugContext(ctx, "agent message ignored", slog.String("server_id", serverID.String()))
 		return nil
 	}
 }

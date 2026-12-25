@@ -9,7 +9,9 @@ import (
 	"time"
 
 	"github.com/coxess/forgecloud/internal/server/audit"
+	"github.com/coxess/forgecloud/internal/server/domains"
 	"github.com/coxess/forgecloud/internal/server/identity"
+	"github.com/coxess/forgecloud/internal/server/jobs"
 	"github.com/coxess/forgecloud/internal/server/servers"
 	"github.com/coxess/forgecloud/internal/server/telemetry"
 )
@@ -24,7 +26,7 @@ type loop struct {
 
 // maintenance returns the loops of docs/02-architecture/control-plane.md that
 // exist in this phase.
-func maintenance(fleet *servers.Service, identities *identity.Service, samples *telemetry.Service, recorder *audit.Recorder) []loop {
+func maintenance(fleet *servers.Service, identities *identity.Service, samples *telemetry.Service, recorder *audit.Recorder, names *domains.Service) []loop {
 	return []loop{
 		{name: "offline sweeper", first: 15 * time.Second, every: 15 * time.Second, work: fleet.SweepSilent},
 		{name: "retention", first: time.Minute, every: time.Hour, work: func(ctx context.Context) error {
@@ -37,7 +39,18 @@ func maintenance(fleet *servers.Service, identities *identity.Service, samples *
 				auditErr,
 			)
 		}},
+		{name: "domain check", first: 15 * time.Second, every: 15 * time.Second, work: names.CheckPending},
 		{name: "certificate check", first: time.Minute, every: 24 * time.Hour, work: fleet.CheckExpiring},
+	}
+}
+
+// jobLoops expire overdue jobs and forget old idempotency keys.
+func jobLoops(dispatcher *jobs.Dispatcher, store jobs.Store, now func() time.Time) []loop {
+	return []loop{
+		{name: "job deadlines", first: jobs.SweepInterval, every: jobs.SweepInterval, work: dispatcher.Sweep},
+		{name: "idempotency keys", first: time.Minute, every: time.Hour, work: func(ctx context.Context) error {
+			return store.PurgeIdempotency(ctx, now().Add(-24*time.Hour))
+		}},
 	}
 }
 

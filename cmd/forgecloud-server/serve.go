@@ -16,12 +16,18 @@ import (
 
 	"github.com/jackc/pgx/v5/pgxpool"
 
+	"github.com/coxess/forgecloud/internal/server/applications"
 	"github.com/coxess/forgecloud/internal/server/audit"
 	"github.com/coxess/forgecloud/internal/server/ca"
 	"github.com/coxess/forgecloud/internal/server/database"
+	"github.com/coxess/forgecloud/internal/server/deployments"
+	"github.com/coxess/forgecloud/internal/server/domains"
 	"github.com/coxess/forgecloud/internal/server/gateway"
 	"github.com/coxess/forgecloud/internal/server/httpapi"
 	"github.com/coxess/forgecloud/internal/server/identity"
+	"github.com/coxess/forgecloud/internal/server/jobs"
+	"github.com/coxess/forgecloud/internal/server/logs"
+	"github.com/coxess/forgecloud/internal/server/projects"
 	"github.com/coxess/forgecloud/internal/server/secrets"
 	"github.com/coxess/forgecloud/internal/server/servers"
 	"github.com/coxess/forgecloud/internal/server/telemetry"
@@ -92,6 +98,12 @@ func (a *app) serve(ctx context.Context) error {
 		servers:   servers.NewSQLStore(db.pool),
 		telemetry: telemetry.NewSQLStore(db.pool),
 		audit:     audit.NewSQLStore(db.pool),
+
+		projects:     projects.NewSQLStore(db.pool),
+		applications: applications.NewSQLStore(db.pool),
+		domains:      domains.NewSQLStore(db.pool),
+		jobs:         jobs.NewSQLStore(db.pool),
+		logs:         logs.NewSQLStore(db.pool),
 	}, authority, probes{schema: db.schema.Check, leader: lock.Held, pool: db.pool.Stat}, l, log)
 	if err != nil {
 		return err
@@ -140,6 +152,12 @@ type stores struct {
 	servers   servers.Store
 	telemetry telemetry.Store
 	audit     audit.Store
+
+	projects     projects.Store
+	applications applications.Store
+	domains      domains.Store
+	jobs         jobs.Store
+	logs         logs.Store
 }
 
 // probes report the state of the database.
@@ -184,8 +202,22 @@ func assemble(ctx context.Context, cfg serveConfig, st stores, authority *ca.Aut
 	samples := telemetry.NewService(st.telemetry, now)
 	fleet := servers.NewService(st.servers, authority, samples, recorder, registry, log, now,
 		servers.Config{PublicURL: cfg.publicURL, AgentPort: agentPort, Version: version.Version})
+	box := secrets.NewBox(cfg.keys)
+	teams := projects.NewService(st.projects, box, recorder, now)
+	// The services below call each other through these hooks.
+	var queue *deployments.Service
+	apps := applications.NewService(st.applications, teams, box, recorder, log, now, applications.Config{
+		Removed:       func(ctx context.Context, r applications.Removal) error { return queue.Removed(ctx, r) },
+		RoutesChanged: registry.Wake,
+	})
+	names := domains.NewService(st.domains, teams, domains.NewResolver(cfg.dnsResolvers), recorder, now,
+		domains.Config{Reserved: cfg.publicURL.Hostname(), RoutesChanged: registry.Wake})
+	hub := logs.NewHub()
+	queue = deployments.NewService(st.jobs, st.logs, apps, registry, box, recorder, log, now)
+	dispatcher := jobs.NewDispatcher(st.jobs, apps, box, recorder, log, now, hub.Changed)
 	agents, err := gateway.New(gateway.Options{
 		Servers: fleet, Registry: registry, Authority: authority, Host: cfg.publicURL.Hostname(), Log: log, Now: now,
+		Work: &gateway.Work{Jobs: dispatcher, Routes: names, Logs: st.logs, Hub: hub, ACMEEmail: cfg.acmeEmail},
 	})
 	if err != nil {
 		return nil, err
@@ -194,13 +226,15 @@ func assemble(ctx context.Context, cfg serveConfig, st stores, authority *ca.Aut
 	metrics := newMetrics(registry.Count, pr.pool)
 	p := &plane{gateway: agents, metrics: metrics.handler(), schema: pr.schema, log: log}
 	p.api, err = httpapi.New(httpapi.Options{
+		Projects: teams, Applications: apps, Domains: names,
+		Deployments: queue, Live: &httpapi.Live{Hub: hub, Agents: registry},
 		Identity: identities, Servers: fleet, Ready: p.ready, PublicURL: cfg.publicURL,
 		TrustedProxies: cfg.proxies, InstallDir: cfg.installDir, Observe: metrics.observe, Log: log, Now: now,
 	})
 	if err != nil {
 		return nil, err
 	}
-	for _, loop := range maintenance(fleet, identities, samples, recorder) {
+	for _, loop := range append(maintenance(fleet, identities, samples, recorder, names), jobLoops(dispatcher, st.jobs, now)...) {
 		p.tasks = append(p.tasks, func(ctx context.Context) { loop.run(ctx, pr.leader, log) })
 	}
 	return p, nil

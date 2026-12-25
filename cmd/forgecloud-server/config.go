@@ -24,12 +24,15 @@ const (
 	envHTTPAddr        = "FORGECLOUD_HTTP_ADDR"
 	envAgentAddr       = "FORGECLOUD_AGENT_ADDR"
 	envMetricsAddr     = "FORGECLOUD_METRICS_ADDR"
+	envACMEEmail       = "FORGECLOUD_ACME_EMAIL"
 	envLogLevel        = "FORGECLOUD_LOG_LEVEL"
 	envDevMode         = "FORGECLOUD_DEV_MODE"
 	// envTrustedProxies lists the peers whose X-Forwarded-For is believed.
 	envTrustedProxies = "FORGECLOUD_TRUSTED_PROXIES"
 	// envInstallDir holds agent.sh and the agent binaries.
 	envInstallDir = "FORGECLOUD_INSTALL_DIR"
+	// envDNSResolvers lists the DNS servers of the domain checks.
+	envDNSResolvers = "FORGECLOUD_DNS_RESOLVERS"
 )
 
 const (
@@ -147,6 +150,25 @@ func (l *loader) prefixes(name, def string) []netip.Prefix {
 	return out
 }
 
+// resolvers reads a comma separated list of IP addresses, each with an optional
+// port.
+func (l *loader) resolvers(name string) []netip.AddrPort {
+	var servers []netip.AddrPort
+	for entry := range strings.SplitSeq(l.String(name, ""), ",") {
+		if entry = strings.TrimSpace(entry); entry == "" {
+			continue
+		}
+		if addr, err := netip.ParseAddr(entry); err == nil {
+			servers = append(servers, netip.AddrPortFrom(addr, 53))
+		} else if server, err := netip.ParseAddrPort(entry); err == nil && server.Port() != 0 {
+			servers = append(servers, server)
+		} else {
+			l.invalid(name, "%q is not an IP address with an optional port", entry)
+		}
+	}
+	return servers
+}
+
 // serveConfig is everything the serve command reads.
 type serveConfig struct {
 	publicURL   *url.URL
@@ -159,7 +181,11 @@ type serveConfig struct {
 	logLevel    string
 	devMode     bool
 	proxies     []netip.Prefix
-	installDir  string
+	// acmeEmail is given to certificate authorities by the servers.
+	acmeEmail  string
+	installDir string
+	// dnsResolvers is empty to use the system resolver.
+	dnsResolvers []netip.AddrPort
 }
 
 func (a *app) serveConfig() (serveConfig, error) {
@@ -175,7 +201,9 @@ func (a *app) serveConfig() (serveConfig, error) {
 		logLevel:    l.logLevel(),
 		proxies:     l.prefixes(envTrustedProxies, defaultTrustedProxies),
 		installDir:  l.String(envInstallDir, defaultInstallDir),
+		acmeEmail:   l.String(envACMEEmail, ""),
 	}
+	c.dnsResolvers = l.resolvers(envDNSResolvers)
 	if raw := l.Required(envPublicURL); raw != "" {
 		c.publicURL = l.publicURL(raw, c.devMode)
 	}
@@ -200,5 +228,7 @@ func (c serveConfig) logAttrs(getenv func(string) string) slog.Attr {
 		slog.Bool("dev_mode", c.devMode),
 		slog.String("trusted_proxies", strings.Join(proxies, ",")),
 		slog.String("install_dir", c.installDir),
+		slog.Any("dns_resolvers", c.dnsResolvers),
+		slog.String("acme_email", c.acmeEmail),
 	)
 }
