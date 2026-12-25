@@ -9,6 +9,7 @@ package e2e
 import (
 	"bufio"
 	"bytes"
+	"context"
 	"crypto/ecdsa"
 	"crypto/elliptic"
 	"crypto/rand"
@@ -45,7 +46,8 @@ const (
 	appHost = "app.m1.internal"
 	public  = "https://" + forgeHost + ":8443"
 	// The registered address of the server. The test DNS answers it for the
-	// application, which /etc/hosts sends to this machine.
+	// application. The visitor dials this machine instead, and the name is kept out
+	// of /etc/hosts, which the server's resolver would prefer to its DNS servers.
 	serverIP  = "203.0.113.10"
 	dnsAddr   = "127.0.0.1:5353"
 	caddyRoot = "/var/lib/forgecloud-agent/caddy/data/caddy/pki/authorities/local/root.crt"
@@ -61,7 +63,7 @@ func TestMilestone1(t *testing.T) {
 	}
 	work := t.TempDir()
 
-	run(t, nil, "sh", "-c", fmt.Sprintf("echo '127.0.0.1 %s %s' >>/etc/hosts", forgeHost, appHost))
+	run(t, nil, "sh", "-c", fmt.Sprintf("echo '127.0.0.1 %s' >>/etc/hosts", forgeHost))
 	serveDNS(t)
 	roots := serveProxy(t)
 
@@ -181,6 +183,9 @@ func TestMilestone1(t *testing.T) {
 	appRoots.AppendCertsFromPEM(root)
 	visitor := &http.Client{Timeout: 10 * time.Second, Transport: &http.Transport{
 		TLSClientConfig: &tls.Config{RootCAs: appRoots}, DisableKeepAlives: true,
+		DialContext: func(ctx context.Context, network, _ string) (net.Conn, error) {
+			return (&net.Dialer{}).DialContext(ctx, network, "127.0.0.1:443")
+		},
 	}}
 	page := func() (int, string, error) {
 		res, err := visitor.Get("https://" + appHost + "/")
