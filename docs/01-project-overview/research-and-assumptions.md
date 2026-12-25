@@ -64,7 +64,7 @@ Each needs a recorded result before dependent work starts. S-1 and S-2 need a Li
 | S-3 | Does a Caddy reload keep in-flight requests during a switch? | No failed requests under steady load | Lengthen the drain period |
 | S-4 | Does the gRPC stream recover from drops, half-open connections and idle NAT? | Reconnects within 60 s in every case | Tune keepalive |
 
-Results so far: S-1 and S-2 have not been run. S-3 [failed as designed](../10-spikes/S-3-caddy-reload.md), and its fallback would not have helped. [ADR-011](../02-architecture/architecture-decisions.md#adr-011-deployments-do-not-reload-caddy) proposes switching through an upstream file, which passed with Caddy and has not been tried with Docker. S-4 [failed with the first timings](../10-spikes/S-4-grpc-reconnect.md), and lowering the maximum backoff to 15 s passed every scenario it was tried on.
+Results so far: [S-1](../10-spikes/S-1-rootless-build.md) and [S-2](../10-spikes/S-2-egress.md) passed on Ubuntu 24.04, amd64 and arm64, with Docker 28. Debian 13 and Docker 29 have not been tried. S-3 [failed as designed](../10-spikes/S-3-caddy-reload.md), and its fallback would not have helped. [ADR-011](../02-architecture/architecture-decisions.md#adr-011-deployments-do-not-reload-caddy) proposes switching through an upstream file, which passed with Caddy and has not been tried with Docker. S-4 [failed with the first timings](../10-spikes/S-4-grpc-reconnect.md), and lowering the maximum backoff to 15 s passed every scenario it was tried on.
 
 ## Questions for the project owner
 

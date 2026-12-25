@@ -19,7 +19,7 @@ flowchart LR
 
 ## Fetch
 
-- Runs the Git CLI in a pinned ForgeCloud helper image as a non-root user, on the restricted build network.
+- Runs the Git CLI of the pinned BuildKit image as a non-root user, on the restricted build network.
 - Arguments are built as an array from validated fields, with `--` before the URL. No shell is involved.
 - Performs a depth 1 fetch of the configured branch, resolves the commit SHA and reports it.
 - `GIT_TERMINAL_PROMPT=0`, only the `https` protocol allowed, redirects refused, hooks disabled, submodules and LFS not fetched.

@@ -30,7 +30,7 @@ Each fact has one owner. Other documents link to it and do not restate it.
 | Encryption and keys | [secrets-management](05-security/secrets-management.md) |
 | Code layout | [repository-structure](06-development/repository-structure.md) |
 | Design weaknesses and accepted risks | [architecture-review](09-review/architecture-review.md) |
-| Results of experiments | [spike S-3](10-spikes/S-3-caddy-reload.md), [spike S-4](10-spikes/S-4-grpc-reconnect.md) |
+| Results of experiments | [spike S-1](10-spikes/S-1-rootless-build.md), [spike S-2](10-spikes/S-2-egress.md), [spike S-3](10-spikes/S-3-caddy-reload.md), [spike S-4](10-spikes/S-4-grpc-reconnect.md) |
 
 ## Vocabulary
 
