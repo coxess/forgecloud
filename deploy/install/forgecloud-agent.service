@@ -18,10 +18,13 @@ StateDirectory=forgecloud-agent
 StateDirectoryMode=0700
 RuntimeDirectory=forgecloud-agent
 RuntimeDirectoryMode=0700
-# iptables locks this file. It must exist before the sandbox is set up, and "+"
-# creates it outside of it.
+# iptables locks this file. It must exist before the sandbox of the agent is
+# set up, and "+"
+# runs touch with full privileges to create it.
 ExecStartPre=+/usr/bin/touch /run/xtables.lock
-ReadWritePaths=/run/xtables.lock
+# "-": the file may be missing while systemd sets up the sandbox of
+# ExecStartPre itself, which happens after every boot.
+ReadWritePaths=-/run/xtables.lock
 ProtectHome=true
 PrivateTmp=true
 
