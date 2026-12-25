@@ -41,7 +41,7 @@ func (a apps) GitAuth(context.Context, uuid.UUID) (*applications.GitAuth, error)
 
 type agents struct{ cancelled []uuid.UUID }
 
-func (*agents) Wake(uuid.UUID)         {}
+func (*agents) Wake(uuid.UUID)          {}
 func (a *agents) Cancel(_, j uuid.UUID) { a.cancelled = append(a.cancelled, j) }
 
 type env struct {

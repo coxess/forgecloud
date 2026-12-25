@@ -32,7 +32,9 @@ func TestApply(t *testing.T) {
 			}
 			return refuse
 		},
-		Probe: func(_ context.Context, h string) *agentv1.CertificateState { return &agentv1.CertificateState{Hostname: h} },
+		Probe: func(_ context.Context, h string) *agentv1.CertificateState {
+			return &agentv1.CertificateState{Hostname: h}
+		},
 	}
 	got := r.Apply(t.Context(), snapshot(2, "a.example.com"))
 	if got.Error != "" || got.Generation != 2 || len(got.Certificates) != 1 {
