@@ -13,6 +13,7 @@ import { randomBytes, randomUUID } from 'node:crypto';
 import { createServer, type IncomingMessage, type ServerResponse } from 'node:http';
 import { pathToFileURL } from 'node:url';
 import type { components } from '../src/lib/api/schema.gen.ts';
+import { createPhase2Mock } from './phase2.ts';
 
 type Schemas = components['schemas'];
 type Server = Schemas['Server'];
@@ -176,6 +177,11 @@ export function createMockApi({ connectAfterMs = 20_000 } = {}) {
   const visibleTo = (user: User) =>
     servers.filter((server) => user.instance_role === 'admin' || server.name === 'fra-1');
 
+  const phase2 = createPhase2Mock(
+    (status, code, detail) => new Problem(status, code, detail),
+    () => servers,
+  );
+
   function route(method: string, url: URL, request: IncomingMessage, body: Record<string, unknown>): Reply {
     const path = url.pathname.replace(/^\/api\/v1/, '');
     const text = (field: string) => (typeof body[field] === 'string' ? (body[field] as string) : '');
@@ -293,6 +299,11 @@ export function createMockApi({ connectAfterMs = 20_000 } = {}) {
         connectsAt.set(server.id, Date.now() + connectAfterMs);
         return { status: 201, body: enrollment() };
       }
+    }
+
+    if (/^\/(projects|applications|domains|deployments)(\/|$)/.test(path)) {
+      const reply = phase2(method, url, requireUser(request), body);
+      if (reply) return reply;
     }
 
     throw new Problem(404, 'not_found', 'No such endpoint.');

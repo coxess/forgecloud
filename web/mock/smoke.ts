@@ -144,6 +144,48 @@ function cookieJar(): Middleware & { cookie: () => string } {
   };
 }
 
+async function checkDeploymentFlow(api: ReturnType<typeof createApiClient>) {
+  const project = await unwrap(api.POST('/projects', { body: { name: 'Shop', slug: 'shop' } }));
+  const servers = await unwrap(api.GET('/servers'));
+  const serverId = servers.items[0]!.id;
+  await unwrap(
+    api.PUT('/projects/{projectId}/servers/{serverId}', {
+      params: { path: { projectId: project.id, serverId } },
+    }),
+  );
+  const application = await unwrap(
+    api.POST('/projects/{projectId}/applications', {
+      params: { path: { projectId: project.id } },
+      body: {
+        name: 'Web',
+        slug: 'web',
+        server_id: serverId,
+        git_url: 'https://example.com/web.git',
+        git_branch: 'main',
+        container_port: 3000,
+      },
+    }),
+  );
+  const path = { applicationId: application.id };
+  const variables = await unwrap(
+    api.PATCH('/applications/{applicationId}/env', {
+      params: { path },
+      body: { set: [{ key: 'TOKEN', value: 'x' }] },
+    }),
+  );
+  check('a variable is secret by default and hidden', variables.items[0]?.value === null, variables);
+  const deployment = await unwrap(
+    api.POST('/applications/{applicationId}/deployments', { params: { path }, body: { type: 'build' } }),
+  );
+  const cancelled = await unwrap(
+    api.POST('/deployments/{deploymentId}/cancel', { params: { path: { deploymentId: deployment.id } } }),
+  );
+  const log = await unwrap(
+    api.GET('/deployments/{deploymentId}/logs', { params: { path: { deploymentId: deployment.id } } }),
+  );
+  check('a queued deployment cancels and its log completes', cancelled.status === 'cancelled' && log.complete, log);
+}
+
 async function checkApi() {
   const api = createApiClient(`${base}/api/v1`);
   const jar = cookieJar();
@@ -225,6 +267,8 @@ async function checkApi() {
   const overview = await unwrap(api.GET('/overview'));
   check('overview counts servers', overview.servers.total === 5, overview);
 
+  await checkDeploymentFlow(api);
+
   await unwrap(api.POST('/auth/logout'));
   const after = await rejects(unwrap(api.GET('/auth/me')));
   check('logout ends the session', isSessionExpired(after), String(after));
@@ -262,6 +306,19 @@ try {
     await checkPage(page);
   }
   await checkPage(`/servers/${crypto.randomUUID()}`);
+  const id = crypto.randomUUID();
+  for (const page of [
+    '/projects',
+    `/projects/${id}`,
+    `/projects/${id}/applications/new`,
+    `/applications/${id}`,
+    `/applications/${id}/env`,
+    `/applications/${id}/domains`,
+    `/applications/${id}/settings`,
+    `/deployments/${id}`,
+  ]) {
+    await checkPage(page);
+  }
   await checkPage('/no-such-page', 404);
 
   const first = (await fetch(`${base}/login`)).headers.get('content-security-policy');

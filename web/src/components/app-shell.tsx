@@ -10,6 +10,7 @@ import { SignOutButton } from '@/features/auth/sign-out-button';
 
 const NAVIGATION: ReadonlyArray<{ href: Route; label: string }> = [
   { href: '/', label: 'Overview' },
+  { href: '/projects', label: 'Projects' },
   { href: '/servers', label: 'Servers' },
 ];
 
@@ -33,7 +34,11 @@ export function AppShell({ children }: { children: ReactNode }) {
           <nav aria-label="Main">
             <ul className="flex gap-1">
               {NAVIGATION.map(({ href, label }) => {
-                const current = href === '/' ? pathname === '/' : pathname.startsWith(href);
+                const current =
+                  href === '/'
+                    ? pathname === '/'
+                    : pathname.startsWith(href) ||
+                      (href === '/projects' && /^\/(applications|deployments)\//.test(pathname));
                 return (
                   <li key={href}>
                     <Link
