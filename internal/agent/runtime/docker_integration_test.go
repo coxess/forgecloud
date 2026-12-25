@@ -209,4 +209,61 @@ func TestRolloutOnDocker(t *testing.T) {
 			t.Errorf("%s: the failed container was left behind", id)
 		}
 	}
+
+	// Continuous health: three failed probes, and the container is left alone.
+	command(t, "", "docker", "exec", "fc-dep2", "rm", "/www/index.html")
+	for range 3 {
+		r.CheckHealth(ctx)
+	}
+	wantStatus := func(want agentv1.ApplicationStatus) {
+		t.Helper()
+		if got := r.Containers(ctx); len(got) != 1 || got[0].GetStatus() != want {
+			t.Errorf("status %v, want %s", got, want)
+		}
+	}
+	wantStatus(agentv1.ApplicationStatus_APPLICATION_STATUS_UNHEALTHY)
+
+	// Image retention: the active image and the 5 successful ones before it.
+	var images []string
+	for i := range 7 {
+		id := fmt.Sprintf("keep%d", i)
+		dockerfile := fmt.Sprintf("FROM busybox:1.37\nLABEL forgecloud.managed=true\nRUN mkdir /www && echo %s > /www/index.html\nCMD trap 'exit 0' TERM; httpd -f -p $PORT -h /www & wait\n", id)
+		img := command(t, dockerfile, "docker", "build", "-q", "-t", "forgecloud/app1:"+id, "-")
+		images = append(images, img)
+		if err := deploy(id, img); err != nil {
+			t.Fatal(err)
+		}
+	}
+	for i, img := range images {
+		ok, err := docker.ImageExists(ctx, img)
+		if err != nil || ok != (i > 0) {
+			t.Errorf("image %d present: %v %v", i, ok, err)
+		}
+	}
+	// A rollback to a retained image works.
+	if err := deploy("back", images[1]); err != nil {
+		t.Fatal(err)
+	}
+	waitFor(t, "keep1")
+
+	if err := r.Stop(ctx, "app1"); err != nil {
+		t.Fatal(err)
+	}
+	wantStatus(agentv1.ApplicationStatus_APPLICATION_STATUS_STOPPED)
+	if _, err := get(); err == nil || err.Error() != "status 503" {
+		t.Errorf("a stopped application answers %v", err)
+	}
+	if err := r.Start(ctx, "app1"); err != nil {
+		t.Fatal(err)
+	}
+	waitFor(t, "keep1")
+	if err := r.RemoveApplication(ctx, "app1", nil); err != nil {
+		t.Fatal(err)
+	}
+	if left := command(t, "", "docker", "ps", "-aq", "--filter", "label=forgecloud.application_id=app1"); left != "" {
+		t.Error("containers left", left)
+	}
+	if left := command(t, "", "docker", "images", "-q", "forgecloud/app1"); left != "" {
+		t.Error("images left", left)
+	}
 }

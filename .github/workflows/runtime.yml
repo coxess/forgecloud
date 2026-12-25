@@ -2,16 +2,15 @@ name: runtime
 
 # The agent's rollout on a real Docker host: networks, Caddy, health gate,
 # upstream switch and a failed deployment that leaves the old version serving.
+# Then the agent process is killed and its network cut during deployments.
 on:
   workflow_dispatch:
   push:
     paths:
       - .github/workflows/runtime.yml
       - go.mod
-      - internal/agent/runtime/**
-      - internal/agent/router/**
-      - internal/agent/egress/**
-      - internal/agent/dockerx/**
+      - internal/agent/**
+      - cmd/forgecloud-agent/**
 
 permissions:
   contents: read
@@ -23,7 +22,7 @@ jobs:
       matrix:
         runner: [ubuntu-24.04, ubuntu-24.04-arm]
     runs-on: ${{ matrix.runner }}
-    timeout-minutes: 20
+    timeout-minutes: 30
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
       - uses: actions/setup-go@d8cbb8045d7f43706b9177cceb36c1f91a6644d5 # v7.1.0
@@ -31,6 +30,8 @@ jobs:
           go-version-file: go.mod
       - name: Compile the test
         run: go test -c -tags dockerintegration -o "$RUNNER_TEMP/rollout" ./internal/agent/runtime
+      - name: Compile the failure test
+        run: go test -c -tags dockerintegration -o "$RUNNER_TEMP/failures" ./cmd/forgecloud-agent
       - name: Roll out on Docker
         run: |
           docker version
@@ -38,3 +39,12 @@ jobs:
           sudo ss -ltnp '( sport = :80 or sport = :443 )'
           sudo fuser -k 80/tcp 443/tcp || true
           sudo "$RUNNER_TEMP/rollout" -test.v -test.timeout 12m -test.run '^TestRolloutOnDocker$'
+      - name: Kill the agent and cut its network
+        env:
+          FC_GIT_URL: https://github.com/${{ github.repository }}.git
+          FC_GIT_BRANCH: ${{ github.ref_name }}
+        run: |
+          sudo sysctl -w kernel.apparmor_restrict_unprivileged_userns=1
+          sudo docker rm -f forgecloud-caddy 2>/dev/null || true
+          sudo --preserve-env=FC_GIT_URL,FC_GIT_BRANCH "$RUNNER_TEMP/failures" \
+            -test.v -test.timeout 20m -test.run '^TestAgentSurvivesFailures$'
