@@ -457,7 +457,8 @@ func imageTag(req Request) string {
 	return "forgecloud/" + req.ApplicationID + ":" + req.DeploymentID
 }
 
-func cacheVolume(req Request) string { return "forgecloud-cache-" + req.ApplicationID }
+// CacheVolume is the name of an application's build cache.
+func CacheVolume(app string) string { return "forgecloud-cache-" + app }
 
 // builder is the specification of the builder container.
 func (e *Engine) builder(req Request, src source, w workspace) dockerx.BuildContainer {
@@ -481,7 +482,7 @@ func (e *Engine) builder(req Request, src source, w workspace) dockerx.BuildCont
 			{Source: w.resolv, Target: "/etc/resolv.conf", ReadOnly: true},
 			// One cache per application, so that one build cannot poison
 			// another through a named cache mount.
-			{Source: cacheVolume(req), Target: "/home/user/.local/share/buildkit", Volume: true},
+			{Source: CacheVolume(req.ApplicationID), Target: "/home/user/.local/share/buildkit", Volume: true},
 		},
 		MemoryBytes: int64(memory) << 20,
 		NanoCPUs:    int64(millis) * 1e6,
@@ -508,7 +509,7 @@ func (e *Engine) solve(ctx context.Context, req Request, src source, w workspace
 		}
 	}
 	labels := map[string]string{"forgecloud.managed": "true", "forgecloud.application_id": req.ApplicationID}
-	if err := e.Docker.BuildEnsureVolume(ctx, cacheVolume(req), labels); err != nil {
+	if err := e.Docker.BuildEnsureVolume(ctx, CacheVolume(req.ApplicationID), labels); err != nil {
 		return err
 	}
 	limit := time.Duration(min(e.Policy.MaxBuildSeconds, policy.MaxBuildSeconds)) * time.Second

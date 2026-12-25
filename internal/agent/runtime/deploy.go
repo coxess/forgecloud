@@ -92,7 +92,12 @@ func (r *Runtime) Deploy(ctx context.Context, spec *agentv1.DeploySpec, image st
 	if err := r.o.State.Update(app, func(a *App) { a.Pending = release }); err != nil {
 		return nil, fail(CodeStartFailed, err)
 	}
-	if err := r.o.Docker.Remove(ctx, name); err != nil {
+	// Leftovers of an earlier failure, which could still write to a volume.
+	keep := []string{}
+	if old.Active != nil {
+		keep = append(keep, containerName(old.Active.DeploymentID))
+	}
+	if err := r.removeOthers(ctx, app, 0, keep...); err != nil {
 		return nil, fail(CodeStartFailed, err)
 	}
 	if err := r.o.Docker.Create(ctx, r.containerSpec(spec, image)); err != nil {
@@ -162,31 +167,42 @@ func (r *Runtime) finishSwitch(ctx context.Context, app string, release *Release
 		warnings = append(warnings, "write state: "+err.Error())
 	}
 	r.clearFailures(app)
-	containers, err := r.o.Docker.List(ctx, LabelApp, app)
-	if err != nil {
-		return append(warnings, "find the old container: "+err.Error())
+	var wait time.Duration
+	if drain {
+		wait = r.o.Timings.Drain
 	}
-	containers = slices.DeleteFunc(containers, func(c dockerx.Container) bool {
-		return c.Name == containerName(release.DeploymentID) || !isApplication(c)
-	})
-	if drain && len(containers) > 0 {
-		select {
-		case <-ctx.Done():
-		case <-time.After(r.o.Timings.Drain):
-		}
-	}
-	for _, c := range containers {
-		if err := r.o.Docker.Stop(ctx, c.Name, r.o.Timings.StopGrace); err != nil && !errors.Is(err, dockerx.ErrNotFound) {
-			warnings = append(warnings, err.Error())
-		}
-		if err := r.o.Docker.Remove(ctx, c.Name); err != nil {
-			warnings = append(warnings, err.Error())
-		}
+	if err := r.removeOthers(ctx, app, wait, containerName(release.DeploymentID)); err != nil {
+		warnings = append(warnings, "remove the old container: "+err.Error())
 	}
 	if err := r.pruneImages(ctx, app); err != nil {
 		warnings = append(warnings, "remove old images: "+err.Error())
 	}
 	return warnings
+}
+
+// removeOthers stops and removes the application's containers that are not
+// named in keep, after waiting drain if there is any.
+func (r *Runtime) removeOthers(ctx context.Context, app string, drain time.Duration, keep ...string) error {
+	containers, err := r.o.Docker.List(ctx, LabelApp, app)
+	if err != nil {
+		return err
+	}
+	containers = slices.DeleteFunc(containers, func(c dockerx.Container) bool {
+		return slices.Contains(keep, c.Name) || !isApplication(c)
+	})
+	if drain > 0 && len(containers) > 0 {
+		select {
+		case <-ctx.Done():
+		case <-time.After(drain):
+		}
+	}
+	for _, c := range containers {
+		if serr := r.o.Docker.Stop(ctx, c.Name, r.o.Timings.StopGrace); serr != nil && !errors.Is(serr, dockerx.ErrNotFound) {
+			err = errors.Join(err, serr)
+		}
+		err = errors.Join(err, r.o.Docker.Remove(ctx, c.Name))
+	}
+	return err
 }
 
 // isApplication excludes build containers, which belong to the builder.
@@ -212,18 +228,27 @@ func (r *Runtime) pruneImages(ctx context.Context, app string) error {
 
 // Recover cleans up after a deployment that was running when the agent stopped.
 // It reports whether the switch had already happened. The upstream file is
-// authoritative.
+// authoritative. After an error it can be called again.
 func (r *Runtime) Recover(ctx context.Context, app, deployment string) (switched bool, warnings []string, err error) {
 	name := containerName(deployment)
 	current, err := r.upstreams.Container(app)
 	if err != nil {
 		return false, nil, err
 	}
+	// Nothing below works without Docker, and a half-done cleanup would be
+	// reported as final.
+	if _, err := r.o.Docker.List(ctx, LabelApp, app); err != nil {
+		return current == name, nil, err
+	}
 	state, _ := r.o.State.App(app)
 	if current == name {
 		release := state.Pending
 		if release == nil || release.DeploymentID != deployment {
-			return true, nil, nil // state.json was already written
+			// state.json was written, the old container may still be there.
+			release = state.Active
+		}
+		if release == nil || release.DeploymentID != deployment {
+			return true, nil, nil
 		}
 		return true, r.finishSwitch(ctx, app, release, false), nil
 	}
@@ -231,9 +256,12 @@ func (r *Runtime) Recover(ctx context.Context, app, deployment string) (switched
 		return false, nil, err
 	}
 	if state.Active != nil && !state.Stopped && state.Active.DeploymentID != deployment {
-		if serr := r.o.Docker.Start(ctx, containerName(state.Active.DeploymentID)); serr != nil && !errors.Is(serr, dockerx.ErrNotFound) {
-			err = serr
+		if err := r.guard(ctx); err != nil {
+			return false, nil, err
+		}
+		if err := r.o.Docker.Start(ctx, containerName(state.Active.DeploymentID)); err != nil && !errors.Is(err, dockerx.ErrNotFound) {
+			return false, nil, err
 		}
 	}
-	return false, nil, errors.Join(err, r.o.State.Update(app, func(a *App) { a.Pending = nil }))
+	return false, nil, r.o.State.Update(app, func(a *App) { a.Pending = nil })
 }

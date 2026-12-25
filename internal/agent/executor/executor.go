@@ -45,6 +45,8 @@ type Options struct {
 	Logs    *logship.Shipper
 	Policy  policy.Policy
 	Logger  *slog.Logger
+	// RecoverRetry is 5 s when zero.
+	RecoverRetry time.Duration
 }
 
 // routeRefresh is how often routes are retried and certificates probed again.
@@ -79,6 +81,9 @@ type Executor struct {
 func New(o Options) *Executor {
 	if o.Logger == nil {
 		o.Logger = slog.New(slog.DiscardHandler)
+	}
+	if o.RecoverRetry <= 0 {
+		o.RecoverRetry = 5 * time.Second
 	}
 	ctx, stop := context.WithCancelCause(context.Background())
 	e := &Executor{
@@ -175,12 +180,8 @@ func (e *Executor) Offer(offer *agentv1.JobOffer, serverID string) {
 	j := &job{cancel: cancel}
 	e.mu.Lock()
 	e.running[id] = j
-	lock := e.apps[app]
-	if lock == nil {
-		lock = make(chan struct{}, 1)
-		e.apps[app] = lock
-	}
 	e.mu.Unlock()
+	lock := e.lock(app)
 	e.accepted(id)
 	e.wg.Go(func() { e.run(ctx, j, lock, offer) })
 }
@@ -438,31 +439,89 @@ func (e *Executor) build(ctx context.Context, spec *agentv1.DeploySpec, report *
 	return e.o.Builder.Build(ctx, req)
 }
 
+// Recovery that fails, for example because Docker does not answer yet, is
+// tried again this often before the job is reported as it stands.
+const recoverAttempts = 60
+
 // Recover ends every job that was running when the agent stopped. Nothing is
-// resumed. Call it before connecting.
+// resumed. Call it before connecting. An application whose containers cannot be
+// cleaned up yet takes no other job until they are.
 func (e *Executor) Recover(ctx context.Context) {
 	entries, err := e.o.Journal.Unfinished()
 	if err != nil {
 		e.o.Logger.Error("read job journal", "error", err)
 	}
+	later := map[string][]jobs.Entry{}
 	for _, entry := range entries {
-		result := &agentv1.JobResult{
-			JobId: entry.JobID, CommitSha: entry.CommitSHA,
-			Outcome: agentv1.JobOutcome_JOB_OUTCOME_FAILED, ErrorCode: "agent_interrupted",
-			ErrorMessage: "the agent restarted while this job was running",
+		app := entry.ApplicationID
+		if len(later[app]) > 0 || !e.recover(ctx, entry, false) {
+			later[app] = append(later[app], entry)
 		}
-		if entry.Kind == jobs.KindDeploy {
-			switched, warnings, err := e.o.Runtime.Recover(ctx, entry.ApplicationID, entry.DeploymentID)
-			if err != nil {
-				e.o.Logger.Error("recover deployment", "job_id", entry.JobID, "error", err)
-			}
-			if switched {
-				result.Outcome, result.ErrorCode, result.ErrorMessage = agentv1.JobOutcome_JOB_OUTCOME_SUCCEEDED, "", ""
-				result.Warnings = warnings
-			}
-		}
-		e.finish(result)
 	}
+	for app, entries := range later {
+		lock := e.lock(app)
+		lock <- struct{}{}
+		e.wg.Go(func() {
+			defer func() { <-lock }()
+			for _, entry := range entries {
+				for attempt := 1; ; attempt++ {
+					select {
+					case <-e.ctx.Done():
+						return
+					case <-time.After(e.o.RecoverRetry):
+					}
+					if e.recover(e.ctx, entry, attempt >= recoverAttempts) {
+						break
+					}
+				}
+			}
+		})
+	}
+}
+
+// recover finishes one interrupted job, unless its cleanup failed and last is
+// not set.
+func (e *Executor) recover(ctx context.Context, entry jobs.Entry, last bool) bool {
+	result := &agentv1.JobResult{
+		JobId: entry.JobID, CommitSha: entry.CommitSHA,
+		Outcome: agentv1.JobOutcome_JOB_OUTCOME_FAILED, ErrorCode: "agent_interrupted",
+		ErrorMessage: "the agent restarted while this job was running",
+	}
+	if entry.Kind == jobs.KindDeploy && touchedContainers(entry.Phase) {
+		switched, warnings, err := e.o.Runtime.Recover(ctx, entry.ApplicationID, entry.DeploymentID)
+		if err != nil {
+			e.o.Logger.Error("recover deployment", "job_id", entry.JobID, "error", err)
+			if !last {
+				return false
+			}
+		}
+		if switched {
+			result.Outcome, result.ErrorCode, result.ErrorMessage = agentv1.JobOutcome_JOB_OUTCOME_SUCCEEDED, "", ""
+			result.Warnings = warnings
+		}
+	}
+	e.finish(result)
+	return true
+}
+
+// touchedContainers is false for a job that was queued or still building, which
+// has nothing to undo and must not disturb another job's switch.
+func touchedContainers(phase string) bool {
+	switch agentv1.DeploymentPhase(agentv1.DeploymentPhase_value[phase]) {
+	case agentv1.DeploymentPhase_DEPLOYMENT_PHASE_STARTING, agentv1.DeploymentPhase_DEPLOYMENT_PHASE_VERIFYING, agentv1.DeploymentPhase_DEPLOYMENT_PHASE_ROUTING:
+		return true
+	}
+	return false
+}
+
+// lock returns the lock that lets one job at a time act on an application.
+func (e *Executor) lock(app string) chan struct{} {
+	e.mu.Lock()
+	defer e.mu.Unlock()
+	if e.apps[app] == nil {
+		e.apps[app] = make(chan struct{}, 1)
+	}
+	return e.apps[app]
 }
 
 // Routes applies the newest snapshot in the background.

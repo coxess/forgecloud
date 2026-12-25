@@ -6,7 +6,7 @@ import (
 	"fmt"
 	"io"
 
-	"github.com/coxess/forgecloud/internal/agent/dockerx"
+	"github.com/coxess/forgecloud/internal/agent/build"
 )
 
 func (r *Runtime) active(app string) (string, error) {
@@ -50,27 +50,16 @@ func (r *Runtime) Stop(ctx context.Context, app string) error {
 	if err != nil {
 		return err
 	}
-	if err := r.o.Docker.Stop(ctx, name, r.o.Timings.StopGrace); err != nil {
+	// Recorded first, so that an agent that dies here does not later take the
+	// application for crashed or start it again.
+	before, _ := r.o.State.App(app)
+	if err := r.o.State.Update(app, func(a *App) { a.Stopped = true }); err != nil {
 		return fail(CodeStartFailed, err)
 	}
-	return r.o.State.Update(app, func(a *App) { a.Stopped = true })
-}
-
-func (r *Runtime) removeContainers(ctx context.Context, app string) error {
-	containers, err := r.o.Docker.List(ctx, LabelApp, app)
-	if err != nil {
-		return err
+	if err := r.o.Docker.Stop(ctx, name, r.o.Timings.StopGrace); err != nil {
+		return fail(CodeStartFailed, errors.Join(err, r.o.State.Update(app, func(a *App) { a.Stopped = before.Stopped })))
 	}
-	for _, c := range containers {
-		if !isApplication(c) {
-			continue
-		}
-		if serr := r.o.Docker.Stop(ctx, c.Name, r.o.Timings.StopGrace); serr != nil && !errors.Is(serr, dockerx.ErrNotFound) {
-			err = errors.Join(err, serr)
-		}
-		err = errors.Join(err, r.o.Docker.Remove(ctx, c.Name))
-	}
-	return err
+	return nil
 }
 
 // RemoveApplication removes containers and images. Volumes are kept unless
@@ -84,13 +73,14 @@ func (r *Runtime) RemoveApplication(ctx context.Context, app string, volumeIDs [
 			return fmt.Errorf("invalid volume ID %q", id)
 		}
 	}
-	if err := r.removeContainers(ctx, app); err != nil {
+	if err := r.removeOthers(ctx, app, 0); err != nil {
 		return err
 	}
 	if err := r.upstreams.Remove(app); err != nil {
 		return err
 	}
-	var err error
+	// The build cache is not the user's data.
+	err := r.o.Docker.RemoveVolume(ctx, build.CacheVolume(app))
 	for _, id := range volumeIDs {
 		err = errors.Join(err, r.o.Docker.RemoveVolume(ctx, volumeName(id)))
 	}
@@ -115,7 +105,7 @@ func (r *Runtime) RemoveVolume(ctx context.Context, app, volumeID string) error 
 	if a, ok := r.o.State.App(app); ok && a.Active != nil && !a.Stopped {
 		return errors.New("stop the application before deleting a volume")
 	}
-	if err := r.removeContainers(ctx, app); err != nil {
+	if err := r.removeOthers(ctx, app, 0); err != nil {
 		return err
 	}
 	if err := r.upstreams.Remove(app); err != nil {

@@ -2,6 +2,7 @@ package executor
 
 import (
 	"context"
+	"errors"
 	"io"
 	"path/filepath"
 	"strings"
@@ -23,12 +24,18 @@ type fakeRuntime struct {
 	switched bool
 	// routing, when set, holds a deployment before its commit point.
 	routing chan struct{}
+	// failRecover is how many calls of Recover fail.
+	failRecover atomic.Int32
+	recovers    atomic.Int32
 }
 
 func (*fakeRuntime) Check(*agentv1.DeploySpec) error { return nil }
 
 func (f *fakeRuntime) Deploy(ctx context.Context, _ *agentv1.DeploySpec, _ string, r runtime.Reporter) ([]string, error) {
 	f.deploys.Add(1)
+	if err := r.Phase(agentv1.DeploymentPhase_DEPLOYMENT_PHASE_STARTING); err != nil {
+		return nil, err
+	}
 	if f.routing != nil {
 		select {
 		case <-ctx.Done():
@@ -40,6 +47,10 @@ func (f *fakeRuntime) Deploy(ctx context.Context, _ *agentv1.DeploySpec, _ strin
 }
 
 func (f *fakeRuntime) Recover(context.Context, string, string) (bool, []string, error) {
+	f.recovers.Add(1)
+	if f.failRecover.Add(-1) >= 0 {
+		return false, nil, errors.New("docker is not there")
+	}
 	return f.switched, nil, nil
 }
 func (*fakeRuntime) Tail(context.Context, string, int, io.Writer, io.Writer) error { return nil }
@@ -145,16 +156,23 @@ func TestRestartRecovery(t *testing.T) {
 		rt := &fakeRuntime{routing: make(chan struct{}), switched: switched}
 		e, journal := newExecutor(t, rt, nil)
 		e.Offer(offer("j1", redeploy), "s")
+		for entries, _ := journal.Unfinished(); entries[0].Phase != "DEPLOYMENT_PHASE_STARTING"; entries, _ = journal.Unfinished() {
+			time.Sleep(time.Millisecond)
+		}
 		e.Close() // interrupted: no result is recorded
 		if left, _ := journal.Unfinished(); len(left) != 1 {
 			t.Fatal("the job did not stay unfinished")
 		}
-		next := New(Options{Journal: journal, Runtime: rt})
+		rt.failRecover.Store(2)
+		next := New(Options{Journal: journal, Runtime: rt, RecoverRetry: time.Millisecond})
 		next.Recover(t.Context())
 		got := result(t, next)
 		succeeded := got.Outcome == agentv1.JobOutcome_JOB_OUTCOME_SUCCEEDED
 		if succeeded != switched || (!switched && got.ErrorCode != "agent_interrupted") {
 			t.Error(switched, got)
+		}
+		if rt.recovers.Load() != 3 {
+			t.Error("recovery was not tried again", rt.recovers.Load())
 		}
 		next.Close()
 	}
