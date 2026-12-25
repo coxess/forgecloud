@@ -9,6 +9,9 @@ import { deploymentKeys } from './queries';
 
 const PAGE = 1000;
 const POLL_MS = 3_000;
+// The last lines of an agent can arrive just after its result, so a log that
+// reads as complete is read a few more times.
+const SETTLE_READS = 3;
 
 function openSocket(): SocketLike {
   const scheme = window.location.protocol === 'https:' ? 'wss' : 'ws';
@@ -40,6 +43,7 @@ export function useDeploymentFeed(deploymentId: string, finished: boolean) {
   useEffect(() => {
     const abort = new AbortController();
     let timer: ReturnType<typeof setTimeout> | undefined;
+    let settle = SETTLE_READS;
 
     async function load() {
       let wait = POLL_MS;
@@ -58,7 +62,7 @@ export function useDeploymentFeed(deploymentId: string, finished: boolean) {
         else {
           setLoaded(true);
           setComplete(page.complete);
-          if (page.complete || live) return;
+          if (page.complete ? settle-- === 0 : live) return;
         }
       } catch (cause) {
         if (abort.signal.aborted) return;
