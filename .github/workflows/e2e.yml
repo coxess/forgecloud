@@ -1,0 +1,62 @@
+name: e2e
+
+# Milestone M1 over HTTP: the real server with PostgreSQL, the real installer
+# and agent as a systemd service, and real Docker.
+on:
+  workflow_dispatch:
+  push:
+    branches: [main]
+    paths-ignore:
+      - docs/**
+      - web/**
+
+permissions:
+  contents: read
+
+jobs:
+  m1:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 30
+    services:
+      postgres:
+        image: postgres:18.7@sha256:5bf055c7e002b432aea71501b03b09c53097f68e4456a87529efb48637fae579
+        env:
+          POSTGRES_PASSWORD: ci-only-password
+        ports:
+          - 5432:5432
+        options: >-
+          --health-cmd pg_isready --health-interval 5s
+          --health-timeout 5s --health-retries 20
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+      - uses: actions/setup-go@d8cbb8045d7f43706b9177cceb36c1f91a6644d5 # v7.1.0
+        with:
+          go-version-file: go.mod
+      - name: Build the server, the agent downloads and the test
+        run: |
+          sh deploy/install/build-agent.sh "$RUNNER_TEMP/dist"
+          cp deploy/install/agent.sh "$RUNNER_TEMP/dist/"
+          CGO_ENABLED=0 go build -o "$RUNNER_TEMP/dist/forgecloud-server" ./cmd/forgecloud-server
+          go test -c -tags e2e -o "$RUNNER_TEMP/e2e.test" ./test/e2e
+      - name: Prepare the host like a fresh Ubuntu server
+        run: |
+          docker version
+          # Some runner images already hold 80 or 443, which Caddy publishes.
+          sudo ss -ltnp '( sport = :80 or sport = :443 )'
+          sudo fuser -k 80/tcp 443/tcp || true
+          sudo sysctl -w kernel.apparmor_restrict_unprivileged_userns=1
+      - name: M1 end to end
+        env:
+          E2E_DATABASE_URL: postgres://postgres:ci-only-password@localhost:5432/postgres?sslmode=disable
+          E2E_GIT_URL: https://github.com/${{ github.repository }}.git
+          E2E_GIT_BRANCH: ${{ github.ref_name }}
+        run: |
+          sudo --preserve-env=E2E_DATABASE_URL,E2E_GIT_URL,E2E_GIT_BRANCH \
+            E2E_BIN="$RUNNER_TEMP/dist" "$RUNNER_TEMP/e2e.test" -test.v -test.timeout 20m
+      - name: Host state after a failure
+        if: failure()
+        run: |
+          sudo journalctl -u forgecloud-agent --no-pager | tail -300
+          sudo docker ps -a
+          sudo docker logs --tail 100 forgecloud-caddy || true
+          sudo sh -c 'cat /var/lib/forgecloud-agent/state.json; ls -la /var/lib/forgecloud-agent/upstreams' || true

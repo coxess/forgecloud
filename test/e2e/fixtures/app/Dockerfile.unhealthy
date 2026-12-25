@@ -1,0 +1,3 @@
+# Builds and starts, but never listens, so the health gate must refuse it.
+FROM busybox:1.37
+CMD ["sh", "-c", "echo this version never listens && exec sleep 3600"]
