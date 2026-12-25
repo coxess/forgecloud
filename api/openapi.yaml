@@ -4,7 +4,7 @@ info:
   version: 0.1.0
   description: |
     HTTP contract of the Control Plane. Conventions are defined in
-    docs/04-api/api-overview.md. This file covers Phase 0 and 1 endpoints and
+    docs/04-api/api-overview.md. This file covers Phase 0 to 2 endpoints and
     grows with each phase.
 servers:
   - url: /api/v1
@@ -253,6 +253,336 @@ paths:
                 $ref: '#/components/schemas/Overview'
         default:
           $ref: '#/components/responses/Problem'
+
+  /projects:
+    get:
+      operationId: listProjects
+      parameters:
+        - { $ref: '#/components/parameters/Limit' }
+        - { $ref: '#/components/parameters/Cursor' }
+      responses:
+        '200':
+          description: OK
+          content:
+            application/json:
+              schema: { $ref: '#/components/schemas/ProjectList' }
+        default: { $ref: '#/components/responses/Problem' }
+    post:
+      operationId: createProject
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema: { $ref: '#/components/schemas/CreateProjectRequest' }
+      responses:
+        '201':
+          description: OK
+          content:
+            application/json:
+              schema: { $ref: '#/components/schemas/Project' }
+        default: { $ref: '#/components/responses/Problem' }
+
+  /projects/{projectId}:
+    parameters:
+      - { name: projectId, in: path, required: true, schema: { type: string, format: uuid } }
+    get:
+      operationId: getProject
+      responses:
+        '200':
+          description: OK
+          content:
+            application/json:
+              schema: { $ref: '#/components/schemas/Project' }
+        default: { $ref: '#/components/responses/Problem' }
+
+  /projects/{projectId}/servers:
+    parameters:
+      - { name: projectId, in: path, required: true, schema: { type: string, format: uuid } }
+    get:
+      operationId: listProjectServers
+      responses:
+        '200':
+          description: OK
+          content:
+            application/json:
+              schema: { $ref: '#/components/schemas/ProjectServerList' }
+        default: { $ref: '#/components/responses/Problem' }
+
+  /projects/{projectId}/servers/{serverId}:
+    parameters:
+      - { name: projectId, in: path, required: true, schema: { type: string, format: uuid } }
+      - { name: serverId, in: path, required: true, schema: { type: string, format: uuid } }
+    put:
+      operationId: grantProjectServer
+      responses:
+        '204':
+          description: OK
+        default: { $ref: '#/components/responses/Problem' }
+    delete:
+      operationId: withdrawProjectServer
+      responses:
+        '204':
+          description: OK
+        default: { $ref: '#/components/responses/Problem' }
+
+  /projects/{projectId}/git-credentials:
+    parameters:
+      - { name: projectId, in: path, required: true, schema: { type: string, format: uuid } }
+    get:
+      operationId: listGitCredentials
+      responses:
+        '200':
+          description: OK
+          content:
+            application/json:
+              schema: { $ref: '#/components/schemas/GitCredentialList' }
+        default: { $ref: '#/components/responses/Problem' }
+    post:
+      operationId: createGitCredential
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema: { $ref: '#/components/schemas/CreateGitCredentialRequest' }
+      responses:
+        '201':
+          description: OK
+          content:
+            application/json:
+              schema: { $ref: '#/components/schemas/GitCredential' }
+        default: { $ref: '#/components/responses/Problem' }
+
+  /projects/{projectId}/git-credentials/{credentialId}:
+    parameters:
+      - { name: projectId, in: path, required: true, schema: { type: string, format: uuid } }
+      - { name: credentialId, in: path, required: true, schema: { type: string, format: uuid } }
+    delete:
+      operationId: deleteGitCredential
+      responses:
+        '204':
+          description: OK
+        default: { $ref: '#/components/responses/Problem' }
+
+  /projects/{projectId}/applications:
+    parameters:
+      - { name: projectId, in: path, required: true, schema: { type: string, format: uuid } }
+    get:
+      operationId: listApplications
+      parameters:
+        - { $ref: '#/components/parameters/Limit' }
+        - { $ref: '#/components/parameters/Cursor' }
+      responses:
+        '200':
+          description: OK
+          content:
+            application/json:
+              schema: { $ref: '#/components/schemas/ApplicationList' }
+        default: { $ref: '#/components/responses/Problem' }
+    post:
+      operationId: createApplication
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema: { $ref: '#/components/schemas/CreateApplicationRequest' }
+      responses:
+        '201':
+          description: OK
+          content:
+            application/json:
+              schema: { $ref: '#/components/schemas/Application' }
+        default: { $ref: '#/components/responses/Problem' }
+
+  /applications/{applicationId}:
+    parameters:
+      - { name: applicationId, in: path, required: true, schema: { type: string, format: uuid } }
+    get:
+      operationId: getApplication
+      responses:
+        '200':
+          description: OK
+          content:
+            application/json:
+              schema: { $ref: '#/components/schemas/Application' }
+        default: { $ref: '#/components/responses/Problem' }
+    patch:
+      operationId: updateApplication
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema: { $ref: '#/components/schemas/UpdateApplicationRequest' }
+      responses:
+        '200':
+          description: OK
+          content:
+            application/json:
+              schema: { $ref: '#/components/schemas/Application' }
+        default: { $ref: '#/components/responses/Problem' }
+    delete:
+      operationId: deleteApplication
+      parameters:
+        - { name: delete_volumes, in: query, schema: { type: boolean, default: false } }
+      responses:
+        '202':
+          description: OK
+        default: { $ref: '#/components/responses/Problem' }
+
+  /applications/{applicationId}/env:
+    parameters:
+      - { name: applicationId, in: path, required: true, schema: { type: string, format: uuid } }
+    get:
+      operationId: listEnvVars
+      responses:
+        '200':
+          description: OK
+          content:
+            application/json:
+              schema: { $ref: '#/components/schemas/EnvVarList' }
+        default: { $ref: '#/components/responses/Problem' }
+    patch:
+      operationId: updateEnvVars
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema: { $ref: '#/components/schemas/UpdateEnvVarsRequest' }
+      responses:
+        '200':
+          description: OK
+          content:
+            application/json:
+              schema: { $ref: '#/components/schemas/EnvVarList' }
+        default: { $ref: '#/components/responses/Problem' }
+
+  /applications/{applicationId}/domains:
+    parameters:
+      - { name: applicationId, in: path, required: true, schema: { type: string, format: uuid } }
+    get:
+      operationId: listDomains
+      responses:
+        '200':
+          description: OK
+          content:
+            application/json:
+              schema: { $ref: '#/components/schemas/DomainList' }
+        default: { $ref: '#/components/responses/Problem' }
+    post:
+      operationId: createDomain
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema: { $ref: '#/components/schemas/CreateDomainRequest' }
+      responses:
+        '201':
+          description: OK
+          content:
+            application/json:
+              schema: { $ref: '#/components/schemas/Domain' }
+        default: { $ref: '#/components/responses/Problem' }
+
+  /domains/{domainId}:
+    parameters:
+      - { name: domainId, in: path, required: true, schema: { type: string, format: uuid } }
+    delete:
+      operationId: deleteDomain
+      responses:
+        '204':
+          description: OK
+        default: { $ref: '#/components/responses/Problem' }
+
+  /domains/{domainId}/check:
+    parameters:
+      - { name: domainId, in: path, required: true, schema: { type: string, format: uuid } }
+    post:
+      operationId: checkDomain
+      responses:
+        '200':
+          description: OK
+          content:
+            application/json:
+              schema: { $ref: '#/components/schemas/Domain' }
+        default: { $ref: '#/components/responses/Problem' }
+
+  /applications/{applicationId}/deployments:
+    parameters:
+      - { name: applicationId, in: path, required: true, schema: { type: string, format: uuid } }
+    get:
+      operationId: listDeployments
+      parameters:
+        - { $ref: '#/components/parameters/Limit' }
+        - { $ref: '#/components/parameters/Cursor' }
+      responses:
+        '200':
+          description: OK
+          content:
+            application/json:
+              schema: { $ref: '#/components/schemas/DeploymentList' }
+        default: { $ref: '#/components/responses/Problem' }
+    post:
+      operationId: createDeployment
+      parameters:
+        - { name: Idempotency-Key, in: header, schema: { type: string, maxLength: 64 } }
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema: { $ref: '#/components/schemas/CreateDeploymentRequest' }
+      responses:
+        '202':
+          description: OK
+          content:
+            application/json:
+              schema: { $ref: '#/components/schemas/Deployment' }
+        default: { $ref: '#/components/responses/Problem' }
+
+  /deployments/{deploymentId}:
+    parameters:
+      - { name: deploymentId, in: path, required: true, schema: { type: string, format: uuid } }
+    get:
+      operationId: getDeployment
+      responses:
+        '200':
+          description: OK
+          content:
+            application/json:
+              schema: { $ref: '#/components/schemas/Deployment' }
+        default: { $ref: '#/components/responses/Problem' }
+
+  /deployments/{deploymentId}/cancel:
+    parameters:
+      - { name: deploymentId, in: path, required: true, schema: { type: string, format: uuid } }
+    post:
+      operationId: cancelDeployment
+      responses:
+        '202':
+          description: OK
+          content:
+            application/json:
+              schema: { $ref: '#/components/schemas/Deployment' }
+        '200':
+          description: Cancelled before dispatch
+          content:
+            application/json:
+              schema: { $ref: '#/components/schemas/Deployment' }
+        default: { $ref: '#/components/responses/Problem' }
+
+  /deployments/{deploymentId}/logs:
+    parameters:
+      - { name: deploymentId, in: path, required: true, schema: { type: string, format: uuid } }
+    get:
+      operationId: getDeploymentLogs
+      parameters:
+        - { name: after_seq, in: query, schema: { type: integer, format: int64, minimum: 0, default: 0 } }
+        - { name: limit, in: query, schema: { type: integer, minimum: 1, maximum: 1000, default: 1000 } }
+      responses:
+        '200':
+          description: OK
+          content:
+            application/json:
+              schema: { $ref: '#/components/schemas/DeploymentLogPage' }
+        default: { $ref: '#/components/responses/Problem' }
 
 components:
   securitySchemes:
@@ -557,3 +887,270 @@ components:
               type: integer
             revoked:
               type: integer
+
+    Project:
+      type: object
+      required: [id, name, slug, role, created_at]
+      properties:
+        id: { type: string, format: uuid }
+        name: { type: string }
+        slug: { type: string }
+        role: { type: string, enum: [owner, developer, viewer] }
+        created_at: { type: string, format: date-time }
+
+    ProjectList:
+      type: object
+      required: [items, next_cursor]
+      properties:
+        items: { type: array, items: { $ref: '#/components/schemas/Project' } }
+        next_cursor: { type: string, nullable: true }
+
+    CreateProjectRequest:
+      type: object
+      additionalProperties: false
+      required: [name, slug]
+      properties:
+        name: { type: string, maxLength: 100, minLength: 1 }
+        slug: { type: string, maxLength: 40, minLength: 1 }
+
+    ProjectServer:
+      type: object
+      required: [id, name, status, public_ipv4, public_ipv6]
+      properties:
+        id: { type: string, format: uuid }
+        name: { type: string }
+        status: { $ref: '#/components/schemas/ServerStatus' }
+        public_ipv4: { type: string, nullable: true }
+        public_ipv6: { type: string, nullable: true }
+
+    ProjectServerList:
+      type: object
+      required: [items]
+      properties:
+        items: { type: array, items: { $ref: '#/components/schemas/ProjectServer' } }
+
+    GitCredential:
+      type: object
+      required: [id, name, host, username, created_at]
+      properties:
+        id: { type: string, format: uuid }
+        name: { type: string }
+        host: { type: string }
+        username: { type: string }
+        created_at: { type: string, format: date-time }
+
+    GitCredentialList:
+      type: object
+      required: [items]
+      properties:
+        items: { type: array, items: { $ref: '#/components/schemas/GitCredential' } }
+
+    CreateGitCredentialRequest:
+      type: object
+      additionalProperties: false
+      required: [name, host, username, token]
+      properties:
+        name: { type: string, maxLength: 100, minLength: 1 }
+        host: { type: string, maxLength: 253, minLength: 1 }
+        username: { type: string, maxLength: 100, minLength: 1 }
+        token: { type: string, maxLength: 4096, minLength: 1 }
+
+    Application:
+      type: object
+      required: [id, project_id, server_id, name, slug, status, observed_at, active_deployment, pending_changes, rollout_strategy, created_at, git_url, git_branch, git_credential_id, context_dir, dockerfile_path, container_port, health_path, health_timeout_seconds, memory_mb, cpu_millis]
+      properties:
+        id: { type: string, format: uuid }
+        project_id: { type: string, format: uuid }
+        server_id: { type: string, format: uuid }
+        name: { type: string }
+        slug: { type: string }
+        status: { type: string, enum: [not_deployed, running, unhealthy, crashed, stopped, unknown] }
+        observed_at: { type: string, format: date-time, nullable: true }
+        active_deployment: { allOf: [ { $ref: '#/components/schemas/Deployment' } ], nullable: true }
+        pending_changes: { type: boolean }
+        rollout_strategy: { type: string, enum: [start_first, stop_first] }
+        created_at: { type: string, format: date-time }
+        git_url: { type: string, maxLength: 2048 }
+        git_branch: { type: string, maxLength: 255, minLength: 1 }
+        git_credential_id: { type: string, format: uuid, nullable: true }
+        context_dir: { type: string, maxLength: 1024 }
+        dockerfile_path: { type: string, maxLength: 1024 }
+        container_port: { type: integer, minimum: 1, maximum: 65535 }
+        health_path: { type: string, maxLength: 1024, nullable: true }
+        health_timeout_seconds: { type: integer, minimum: 5, maximum: 600 }
+        memory_mb: { type: integer, minimum: 32 }
+        cpu_millis: { type: integer, minimum: 50 }
+
+    ApplicationList:
+      type: object
+      required: [items, next_cursor]
+      properties:
+        items: { type: array, items: { $ref: '#/components/schemas/Application' } }
+        next_cursor: { type: string, nullable: true }
+
+    CreateApplicationRequest:
+      type: object
+      additionalProperties: false
+      required: [name, slug, server_id, git_url, git_branch, container_port]
+      properties:
+        name: { type: string, maxLength: 100, minLength: 1 }
+        slug: { type: string, maxLength: 40, minLength: 1 }
+        server_id: { type: string, format: uuid }
+        git_url: { type: string, maxLength: 2048 }
+        git_branch: { type: string, maxLength: 255, minLength: 1 }
+        git_credential_id: { type: string, format: uuid, nullable: true }
+        context_dir: { type: string, maxLength: 1024 }
+        dockerfile_path: { type: string, maxLength: 1024 }
+        container_port: { type: integer, minimum: 1, maximum: 65535 }
+        health_path: { type: string, maxLength: 1024, nullable: true }
+        health_timeout_seconds: { type: integer, minimum: 5, maximum: 600 }
+        memory_mb: { type: integer, minimum: 32 }
+        cpu_millis: { type: integer, minimum: 50 }
+
+    UpdateApplicationRequest:
+      type: object
+      additionalProperties: false
+      properties:
+        name: { type: string, maxLength: 100, minLength: 1 }
+        git_url: { type: string, maxLength: 2048 }
+        git_branch: { type: string, maxLength: 255, minLength: 1 }
+        git_credential_id: { type: string, format: uuid, nullable: true }
+        context_dir: { type: string, maxLength: 1024 }
+        dockerfile_path: { type: string, maxLength: 1024 }
+        container_port: { type: integer, minimum: 1, maximum: 65535 }
+        health_path: { type: string, maxLength: 1024, nullable: true }
+        health_timeout_seconds: { type: integer, minimum: 5, maximum: 600 }
+        memory_mb: { type: integer, minimum: 32 }
+        cpu_millis: { type: integer, minimum: 50 }
+
+    EnvVar:
+      type: object
+      required: [key, is_secret, available_at_build, value]
+      properties:
+        key: { type: string }
+        is_secret: { type: boolean }
+        available_at_build: { type: boolean }
+        value: { type: string, nullable: true }
+
+    EnvVarList:
+      type: object
+      required: [items, pending_changes]
+      properties:
+        items: { type: array, items: { $ref: '#/components/schemas/EnvVar' } }
+        pending_changes: { type: boolean }
+
+    EnvVarInput:
+      type: object
+      additionalProperties: false
+      required: [key, value]
+      properties:
+        key: { type: string, pattern: '^[A-Za-z_][A-Za-z0-9_]{0,127}$' }
+        value: { type: string, maxLength: 32768 }
+        is_secret: { type: boolean }
+        available_at_build: { type: boolean }
+
+    UpdateEnvVarsRequest:
+      type: object
+      additionalProperties: false
+      properties:
+        set: { type: array, items: { $ref: '#/components/schemas/EnvVarInput' } }
+        unset: { type: array, items: { type: string } }
+
+    DnsRecord:
+      type: object
+      required: [type, value]
+      properties:
+        type: { type: string, enum: [A, AAAA] }
+        value: { type: string }
+
+    Domain:
+      type: object
+      required: [id, hostname, status, expected_records, last_error]
+      properties:
+        id: { type: string, format: uuid }
+        hostname: { type: string }
+        status: { type: string, enum: [pending_dns, provisioning, active, error] }
+        expected_records: { type: array, items: { $ref: '#/components/schemas/DnsRecord' } }
+        last_error: { type: string, nullable: true }
+
+    DomainList:
+      type: object
+      required: [items]
+      properties:
+        items: { type: array, items: { $ref: '#/components/schemas/Domain' } }
+
+    CreateDomainRequest:
+      type: object
+      additionalProperties: false
+      required: [hostname]
+      properties:
+        hostname: { type: string, maxLength: 253, minLength: 1 }
+
+    DeploymentError:
+      type: object
+      required: [code, message, phase]
+      properties:
+        code: { type: string }
+        message: { type: string }
+        phase: { type: string, nullable: true }
+
+    DeploymentActor:
+      type: object
+      required: [id, display_name]
+      properties:
+        id: { type: string, format: uuid }
+        display_name: { type: string }
+
+    Deployment:
+      type: object
+      required: [id, application_id, number, type, status, git_branch, commit_sha, source_deployment_id, error, can_roll_back_to, server_online, triggered_by, created_at, started_at, finished_at]
+      properties:
+        id: { type: string, format: uuid }
+        application_id: { type: string, format: uuid }
+        number: { type: integer }
+        type: { type: string, enum: [build, redeploy, rollback] }
+        status: { type: string, enum: [queued, preparing, building, starting, verifying, routing, succeeded, failed, cancelled] }
+        git_branch: { type: string }
+        commit_sha: { type: string, nullable: true }
+        source_deployment_id: { type: string, format: uuid, nullable: true }
+        error: { allOf: [ { $ref: '#/components/schemas/DeploymentError' } ], nullable: true }
+        can_roll_back_to: { type: boolean }
+        server_online: { type: boolean }
+        triggered_by: { $ref: '#/components/schemas/DeploymentActor' }
+        created_at: { type: string, format: date-time }
+        started_at: { type: string, format: date-time, nullable: true }
+        finished_at: { type: string, format: date-time, nullable: true }
+
+    DeploymentList:
+      type: object
+      required: [items, next_cursor]
+      properties:
+        items: { type: array, items: { $ref: '#/components/schemas/Deployment' } }
+        next_cursor: { type: string, nullable: true }
+
+    CreateDeploymentRequest:
+      type: object
+      additionalProperties: false
+      required: [type]
+      properties:
+        type: { type: string, enum: [build, redeploy, rollback] }
+        source_deployment_id: { type: string, format: uuid }
+
+    DeploymentLogLine:
+      type: object
+      required: [seq, stream, phase, logged_at, content]
+      properties:
+        seq: { type: integer, format: int64 }
+        stream: { type: string, enum: [system, stdout, stderr] }
+        phase: { type: string }
+        logged_at: { type: string, format: date-time }
+        content: { type: string }
+
+    DeploymentLogPage:
+      type: object
+      required: [items, next_after_seq, complete, truncated]
+      properties:
+        items: { type: array, items: { $ref: '#/components/schemas/DeploymentLogLine' } }
+        next_after_seq: { type: integer, format: int64 }
+        complete: { type: boolean }
+        truncated: { type: boolean }
