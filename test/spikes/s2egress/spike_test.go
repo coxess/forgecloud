@@ -7,6 +7,7 @@ package s2egress
 
 import (
 	"context"
+	"errors"
 	"io"
 	"net"
 	"net/netip"
@@ -14,6 +15,7 @@ import (
 	"os/exec"
 	"path/filepath"
 	"strings"
+	"syscall"
 	"testing"
 	"time"
 
@@ -72,6 +74,11 @@ func (r rig) connects(t *testing.T, network, target string) bool {
 func listen(t *testing.T, address string) {
 	t.Helper()
 	l, err := net.Listen("tcp4", address)
+	// Some runner images already listen there, which serves as well: the
+	// control probe below shows that the port answers.
+	if errors.Is(err, syscall.EADDRINUSE) {
+		return
+	}
 	if err != nil {
 		t.Fatal(err)
 	}
