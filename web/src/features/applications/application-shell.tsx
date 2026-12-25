@@ -11,6 +11,7 @@ import { QueryState } from '@/components/query-state';
 import { ToneBadge } from '@/components/tone-badge';
 import { canDevelop, useProject } from '@/features/projects/queries';
 import type { Application, Project } from '@/lib/api/types';
+import { LifecycleControls } from './lifecycle-controls';
 import { useApplication } from './queries';
 import { APPLICATION_STATUS } from './status';
 
@@ -37,6 +38,7 @@ export function ApplicationShell({
     { href: base as Route, label: 'Deployments' },
     { href: `${base}/domains` as Route, label: 'Domains' },
     ...(developer ? [{ href: `${base}/env` as Route, label: 'Variables' }] : []),
+    { href: `${base}/volumes` as Route, label: 'Volumes' },
     { href: `${base}/settings` as Route, label: 'Settings' },
   ];
 
@@ -59,6 +61,7 @@ export function ApplicationShell({
               <ToneBadge map={APPLICATION_STATUS} status={data.status} />
             </span>
           </PageHeader>
+          <LifecycleControls application={data} developer={developer} />
           <nav aria-label="Application" className="mb-6 border-b pb-2">
             <ul className="flex flex-wrap gap-1">
               {sections.map(({ href, label }) => (

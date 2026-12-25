@@ -1,7 +1,13 @@
 import { useInfiniteQuery, useMutation, useQuery, useQueryClient } from '@tanstack/react-query';
 import { pollInterval } from '@/features/servers/queries';
 import { api, unwrap } from '@/lib/api/client';
-import type { CreateApplicationRequest, UpdateApplicationRequest, UpdateEnvVarsRequest } from '@/lib/api/types';
+import type {
+  CreateApplicationRequest,
+  CreateVolumeRequest,
+  UpdateApplicationRequest,
+  UpdateEnvVarsRequest,
+} from '@/lib/api/types';
+import type { LifecycleAction } from './actions';
 
 export const applicationKeys = {
   all: ['applications'] as const,
@@ -9,6 +15,7 @@ export const applicationKeys = {
   detail: (id: string) => ['applications', 'detail', id] as const,
   env: (id: string) => ['applications', 'env', id] as const,
   domains: (id: string) => ['applications', 'domains', id] as const,
+  volumes: (id: string) => ['applications', 'volumes', id] as const,
 };
 
 export function useApplications(projectId: string) {
@@ -130,6 +137,52 @@ export function useDomainActions(applicationId: string) {
     remove: useMutation({
       mutationFn: (domainId: string) =>
         unwrap(api.DELETE('/domains/{domainId}', { params: { path: { domainId } } })),
+      onSettled,
+    }),
+  };
+}
+
+export function useLifecycleAction(applicationId: string) {
+  const queryClient = useQueryClient();
+  return useMutation({
+    mutationFn: (action: LifecycleAction) => {
+      const options = { params: { path: { applicationId } } };
+      return unwrap(
+        action === 'start'
+          ? api.POST('/applications/{applicationId}/start', options)
+          : action === 'stop'
+            ? api.POST('/applications/{applicationId}/stop', options)
+            : api.POST('/applications/{applicationId}/restart', options),
+      );
+    },
+    // The 202 body carries the queued action. Polling follows it from there.
+    onSuccess: (application) => queryClient.setQueryData(applicationKeys.detail(applicationId), application),
+    onSettled: () => queryClient.invalidateQueries({ queryKey: applicationKeys.all }),
+  });
+}
+
+export function useVolumes(applicationId: string) {
+  return useQuery({
+    queryKey: applicationKeys.volumes(applicationId),
+    queryFn: ({ signal }) =>
+      unwrap(api.GET('/applications/{applicationId}/volumes', { params: { path: { applicationId } }, signal })),
+    refetchInterval: pollInterval,
+  });
+}
+
+export function useVolumeActions(applicationId: string) {
+  const queryClient = useQueryClient();
+  // The application's strategy, status and pending changes follow its volumes.
+  const onSettled = () => queryClient.invalidateQueries({ queryKey: applicationKeys.all });
+  return {
+    add: useMutation({
+      mutationFn: (body: CreateVolumeRequest) =>
+        unwrap(api.POST('/applications/{applicationId}/volumes', { params: { path: { applicationId } }, body })),
+      onSettled,
+    }),
+    remove: useMutation({
+      mutationFn: (volumeId: string) =>
+        unwrap(api.DELETE('/volumes/{volumeId}', { params: { path: { volumeId } } })),
       onSettled,
     }),
   };

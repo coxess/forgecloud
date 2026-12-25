@@ -3,6 +3,7 @@
 import { Rocket } from 'lucide-react';
 import Link from 'next/link';
 import { useRouter } from 'next/navigation';
+import { ConfirmButton } from '@/components/confirm-button';
 import { EmptyState } from '@/components/empty-state';
 import { FormError } from '@/components/form-error';
 import { LoadMore } from '@/components/load-more';
@@ -68,6 +69,11 @@ function History({ application, developer }: ApplicationContext) {
                   <TableHead className="hidden sm:table-cell">Type</TableHead>
                   <TableHead className="hidden md:table-cell">Commit</TableHead>
                   <TableHead className="hidden sm:table-cell">Created</TableHead>
+                  {developer ? (
+                    <TableHead>
+                      <span className="sr-only">Actions</span>
+                    </TableHead>
+                  ) : null}
                 </TableRow>
               </TableHeader>
               <TableBody>
@@ -91,6 +97,25 @@ function History({ application, developer }: ApplicationContext) {
                         {deployment.commit_sha?.slice(0, 7) ?? '-'}
                       </TableCell>
                       <TableCell className="hidden sm:table-cell">{formatDateTime(deployment.created_at)}</TableCell>
+                      {developer ? (
+                        <TableCell className="text-right">
+                          {deployment.can_roll_back_to ? (
+                            <ConfirmButton
+                              label={`Roll back to #${deployment.number}`}
+                              confirmLabel={`Confirm rollback to #${deployment.number}`}
+                              disabled={create.isPending}
+                              onConfirm={() =>
+                                create.mutate(
+                                  { type: 'rollback', source_deployment_id: deployment.id },
+                                  { onSuccess: (created) => router.push(`/deployments/${created.id}`) },
+                                )
+                              }
+                            >
+                              Roll back
+                            </ConfirmButton>
+                          ) : null}
+                        </TableCell>
+                      ) : null}
                     </TableRow>
                   ))}
               </TableBody>

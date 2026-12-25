@@ -84,7 +84,8 @@ test('milestone M1 in the browser', async ({ page }) => {
     await page.getByRole('button', { name: 'Add server' }).click();
     command = (await page.locator('pre[aria-label="1. Install command"]').innerText()).trim();
     token = (await page.locator('pre[aria-label="2. One-time token"]').innerText()).trim();
-    await expect(status(page, 'Pending')).toBeVisible();
+    await expect(page.getByText('Pending', { exact: true })).toBeVisible();
+    await expect(page.getByRole('status').filter({ hasText: 'Waiting for the agent' })).toBeVisible();
   });
 
   await test.step('3. the agent installs and connects', async () => {
