@@ -106,6 +106,7 @@ test('milestone M1 in the browser', async ({ page }) => {
 
   await test.step('4. the user connects a Git repository', async () => {
     await page.getByRole('link', { name: 'Projects', exact: true }).click();
+    await expect(page.getByRole('heading', { name: 'Projects', level: 1 })).toBeVisible();
     await page.getByLabel('Name', { exact: true }).fill('E2E');
     await page.getByLabel('Slug').fill('e2e');
     await page.getByRole('button', { name: 'Create project' }).click();
@@ -113,6 +114,8 @@ test('milestone M1 in the browser', async ({ page }) => {
     await page.getByRole('button', { name: 'Grant', exact: true }).click();
     await expect(page.getByRole('button', { name: 'Withdraw e2e-1' })).toBeVisible();
     await page.getByRole('link', { name: 'New application' }).click();
+    // The project page has its own "Name" field, so wait for this one first.
+    await expect(page.getByRole('heading', { name: 'New application' })).toBeVisible();
     await page.getByLabel('Name', { exact: true }).fill('Web');
     await page.getByLabel('Slug').fill('web');
     await page.getByLabel('Repository URL').fill(env('E2E_GIT_URL'));
