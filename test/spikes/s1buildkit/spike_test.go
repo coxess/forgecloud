@@ -100,7 +100,8 @@ func succeed(t *testing.T, fixture string, change func(*build.Request)) (build.R
 
 func TestSampleBuild(t *testing.T) {
 	res, _ := succeed(t, "basic", nil)
-	if len(res.CommitSHA) != 40 || !strings.HasPrefix(res.ImageID, "sha256:") {
+	// SHA-1 or, as in this repository, SHA-256.
+	if (len(res.CommitSHA) != 40 && len(res.CommitSHA) != 64) || !strings.HasPrefix(res.ImageID, "sha256:") {
 		t.Fatalf("result = %+v", res)
 	}
 	if out := command(t, "docker", "run", "--rm", res.ImageID); out != "hello" {
@@ -154,7 +155,7 @@ func TestLimitsAndFailures(t *testing.T) {
 	for _, test := range tests {
 		t.Run(test.name, func(t *testing.T) {
 			req, log := request(t, test.fixture)
-			req.JobID, req.ApplicationID = "job-limit", "app-limit"
+			req.JobID, req.DeploymentID, req.ApplicationID = "job-limit", "dep-limit", "app-limit"
 			if test.change != nil {
 				test.change(&req)
 			}
