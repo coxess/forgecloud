@@ -116,7 +116,10 @@ jobs:
             https://github.com/bufbuild/buf/releases/download/v1.76.0/buf-Linux-x86_64
           echo "a5207dc47826c273d84ce310b803e802c44d5de7d00e999ab3f240905696a0b8  $RUNNER_TEMP/buf" | sha256sum -c -
           chmod +x "$RUNNER_TEMP/buf"
-          "$RUNNER_TEMP/buf" breaking proto --against ".git#ref=$BASE,subdir=proto"
+          # buf cannot clone a SHA-256 repository, so hand it plain files.
+          mkdir "$RUNNER_TEMP/base"
+          git archive "$BASE" proto | tar -x -C "$RUNNER_TEMP/base"
+          "$RUNNER_TEMP/buf" breaking proto --against "$RUNNER_TEMP/base/proto"
 
   secrets:
     runs-on: ubuntu-24.04
