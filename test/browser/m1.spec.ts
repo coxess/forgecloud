@@ -50,7 +50,7 @@ function visit(ca: Buffer): Promise<string> {
 }
 const SERVED = '200 hello from version 1';
 
-test('milestone M1 in the browser', async ({ page }) => {
+test('milestone M1 and the Phase 3 actions in the browser', async ({ page }) => {
   const problems: string[] = [];
   watch(page, problems);
   let applicationURL = '';
@@ -91,13 +91,9 @@ test('milestone M1 in the browser', async ({ page }) => {
   await test.step('3. the agent installs and connects', async () => {
     const tokenFile = path.join(tmpdir(), 'enrolment-token');
     writeFileSync(tokenFile, `${token}\n`, { mode: 0o600 });
-    // The command the dashboard shows, run as shown. The additions give it the
-    // token without a terminal and the port of this test's front.
-    execFileSync(
-      'sh',
-      ['-c', `${command} --token-file ${tokenFile} --download-url https://forge.m1.internal:8443/install`],
-      { cwd: tmpdir(), stdio: 'inherit' },
-    );
+    // The command the dashboard shows, run as shown. The addition gives it the
+    // token without a terminal.
+    execFileSync('sh', ['-c', `${command} --token-file ${tokenFile}`], { cwd: tmpdir(), stdio: 'inherit' });
     await expect(page.getByText('The agent is connected.')).toBeVisible({ timeout: 90_000 });
     await page.getByRole('link', { name: 'View server' }).click();
     await expect(status(page, 'Online')).toBeVisible();
@@ -241,6 +237,78 @@ test('milestone M1 in the browser', async ({ page }) => {
       await expect(page.getByRole('row', { name: /#1/ })).toContainText('Active');
     });
   }
+
+  const history = () => page.goto(applicationURL);
+  const succeeds = async (n: number) => {
+    await expect(page.getByRole('heading', { name: `Deployment #${n}` })).toBeVisible();
+    await expect(status(page, 'Succeeded')).toBeVisible({ timeout: 8 * 60_000 });
+    await expect.poll(() => visit(ca), { timeout: 60_000 }).toBe(SERVED);
+  };
+  /** Waits until the latest lifecycle action of the application has succeeded. */
+  const acted = async (type: string) => {
+    const api = `/api/v1${new URL(applicationURL).pathname}`;
+    await expect
+      .poll(
+        async () => {
+          const { last_action: action } = await (await page.request.get(api)).json();
+          return `${action?.type} ${action?.status} ${action?.error?.message ?? ''}`.trim();
+        },
+        { timeout: 2 * 60_000 },
+      )
+      .toBe(`${type} succeeded`);
+  };
+
+  await test.step('redeploy the current image', async () => {
+    await history();
+    await page.getByRole('button', { name: 'Redeploy current image' }).click();
+    await succeeds(4);
+  });
+
+  await test.step('roll back to the first deployment', async () => {
+    await history();
+    await page.getByRole('button', { name: 'Roll back to #1' }).click();
+    await page.getByRole('button', { name: 'Confirm rollback to #1' }).click();
+    await succeeds(5);
+  });
+
+  await test.step('stop, start and restart', async () => {
+    await history();
+    await page.getByRole('button', { name: 'Stop', exact: true }).click();
+    await page.getByRole('button', { name: 'Stop application' }).click();
+    await acted('stop');
+    await expect(status(page, 'Stopped')).toBeVisible({ timeout: 60_000 });
+    expect(await visit(ca)).not.toBe(SERVED);
+    await page.getByRole('button', { name: 'Start', exact: true }).click();
+    await acted('start');
+    await expect(status(page, 'Running')).toBeVisible({ timeout: 60_000 });
+    await expect.poll(() => visit(ca), { timeout: 60_000 }).toBe(SERVED);
+    await page.getByRole('button', { name: 'Restart', exact: true }).click();
+    await acted('restart');
+    await expect.poll(() => visit(ca), { timeout: 60_000 }).toBe(SERVED);
+    await expect(page.getByText(/^Health last reported /)).toBeVisible();
+  });
+
+  await test.step('add a volume, deploy it, then delete it', async () => {
+    await page.getByRole('link', { name: 'Volumes' }).click();
+    await page.getByLabel('Volume name').fill('data');
+    await page.getByLabel('Mount path').fill('/data');
+    await page.getByRole('button', { name: 'Add volume' }).click();
+    const volume = page.getByRole('listitem').filter({ hasText: '/data' });
+    await expect(volume).toBeVisible();
+    await expect(page.getByRole('button', { name: 'Delete data' })).toBeDisabled();
+    await history();
+    await page.getByRole('button', { name: 'Redeploy current image' }).click();
+    await succeeds(6);
+    await history();
+    await page.getByRole('button', { name: 'Stop', exact: true }).click();
+    await page.getByRole('button', { name: 'Stop application' }).click();
+    await acted('stop');
+    await page.getByRole('link', { name: 'Volumes' }).click();
+    await page.getByRole('button', { name: 'Delete data' }).click();
+    await page.getByRole('button', { name: 'Delete volume and data' }).click();
+    await expect(volume).toBeHidden({ timeout: 2 * 60_000 });
+    await expect(status(page, 'Not deployed')).toBeVisible({ timeout: 60_000 });
+  });
 
   expect(problems, 'the dashboard raised no errors').toEqual([]);
 });
