@@ -62,7 +62,7 @@ func TestApply(t *testing.T) {
 // A certificate is issued after the load, and a load before Caddy runs fails.
 // Refresh reports the first and retries the second.
 func TestRefresh(t *testing.T) {
-	var loadErr error = errors.New("caddy is not running")
+	loadErr := errors.New("caddy is not running")
 	valid := false
 	r := &Router{
 		Store: &memory{},
