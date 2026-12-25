@@ -265,6 +265,7 @@ func TestAgentSurvivesFailures(t *testing.T) {
 	v1, v2, silent := image("v1", serve), image("v2", serve), image("bad", "sleep 600")
 
 	const (
+		preparing = agentv1.DeploymentPhase_DEPLOYMENT_PHASE_PREPARING
 		starting  = agentv1.DeploymentPhase_DEPLOYMENT_PHASE_STARTING
 		verifying = agentv1.DeploymentPhase_DEPLOYMENT_PHASE_VERIFYING
 		routing   = agentv1.DeploymentPhase_DEPLOYMENT_PHASE_ROUTING
@@ -325,7 +326,7 @@ func TestAgentSurvivesFailures(t *testing.T) {
 	intact()
 
 	// A cut connection does not disturb the deployment, and the result arrives.
-	for _, phase := range []agentv1.DeploymentPhase{starting, verifying, routing} {
+	for _, phase := range []agentv1.DeploymentPhase{preparing, starting, verifying, routing} {
 		id := "cut" + fmt.Sprint(int(phase))
 		t.Logf("cut the network during %s of %s", phase, id)
 		job := h.offer(deployment(id, v1))
