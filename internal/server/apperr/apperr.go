@@ -26,6 +26,12 @@ const (
 	ServiceUnavailable Code = "service_unavailable"
 	Internal           Code = "internal_error"
 
+	OperationInProgress Code = "operation_in_progress"
+	NotCancellable      Code = "not_cancellable"
+	NoActiveDeployment  Code = "no_active_deployment"
+	ImageNotAvailable   Code = "image_not_available"
+	IdempotencyMismatch Code = "idempotency_mismatch"
+
 	// The following are used on the agent protocol only.
 	EnrollmentRefused   Code = "enrollment_refused"
 	ServerRevoked       Code = "server_revoked"

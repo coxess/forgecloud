@@ -38,6 +38,12 @@ var statusByCode = map[apperr.Code]int{
 	apperr.ValidationFailed:   http.StatusUnprocessableEntity,
 	apperr.RateLimited:        http.StatusTooManyRequests,
 	apperr.ServiceUnavailable: http.StatusServiceUnavailable,
+
+	apperr.OperationInProgress: http.StatusConflict,
+	apperr.NotCancellable:      http.StatusConflict,
+	apperr.NoActiveDeployment:  http.StatusConflict,
+	apperr.ImageNotAvailable:   http.StatusConflict,
+	apperr.IdempotencyMismatch: http.StatusConflict,
 }
 
 // rateLimited is a refusal that says when to try again.
