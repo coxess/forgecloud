@@ -74,8 +74,8 @@ func (r rig) connects(t *testing.T, network, target string) bool {
 func listen(t *testing.T, address string) {
 	t.Helper()
 	l, err := net.Listen("tcp4", address)
-	// Some runner images already listen there, which serves as well: the
-	// control probe below shows that the port answers.
+	// An existing listener serves as well: the control probe below shows that
+	// the port answers.
 	if errors.Is(err, syscall.EADDRINUSE) {
 		return
 	}
@@ -141,8 +141,9 @@ func setup(t *testing.T) rig {
 func TestEgress(t *testing.T) {
 	r := setup(t)
 	listen(t, "0.0.0.0:80")
-	listen(t, "0.0.0.0:443")
 	host := hostAddress(t)
+	// Not the wildcard: some runner images hold 443 on another address.
+	listen(t, host+":443")
 	neighbour := server(t, "spike-neighbour")
 	server(t, "spike-published", "-p", "8081:80")
 

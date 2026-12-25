@@ -34,4 +34,7 @@ jobs:
       - name: Roll out on Docker
         run: |
           docker version
+          # Some runner images already hold 80 or 443, which Caddy publishes.
+          sudo ss -ltnp '( sport = :80 or sport = :443 )'
+          sudo fuser -k 80/tcp 443/tcp || true
           sudo "$RUNNER_TEMP/rollout" -test.v -test.timeout 12m -test.run '^TestRolloutOnDocker$'

@@ -113,7 +113,7 @@ func Render(s *agentv1.RouteSnapshot) ([]byte, error) {
 			"handle": []obj{{
 				"handler":            "reverse_proxy",
 				"upstreams":          []obj{{"dial": "{file." + path.Join(CaddyUpstreamDir, app) + "}"}},
-				"transport":          obj{"protocol": "http", "keep_alive": obj{"idle_conn_timeout": "4s"}},
+				"transport":          obj{"protocol": "http", "keep_alive": obj{"idle_timeout": "4s"}},
 				"stream_close_delay": "5m",
 			}},
 			"terminal": true,
