@@ -9,7 +9,7 @@ export default function SetupPage() {
   return (
     <Card>
       <CardHeader>
-        <CardTitle className="text-xl">
+        <CardTitle className="font-dot text-2xl font-extrabold">
           <h1>Set up ForgeCloud</h1>
         </CardTitle>
         <CardDescription>Create the first administrator account.</CardDescription>

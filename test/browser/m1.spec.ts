@@ -55,10 +55,10 @@ async function shoot(page: Page, name: string) {
   const size = page.viewportSize();
   for (const colorScheme of ['light', 'dark'] as const) {
     await page.emulateMedia({ colorScheme });
-    await page.screenshot({ path: `screenshots/${name}-${colorScheme}.png` });
+    await page.screenshot({ path: `screenshots/${name}-${colorScheme}.png`, animations: 'disabled' });
   }
   await page.setViewportSize({ width: 390, height: 844 });
-  await page.screenshot({ path: `screenshots/${name}-phone.png` });
+  await page.screenshot({ path: `screenshots/${name}-phone.png`, animations: 'disabled' });
   if (size) await page.setViewportSize(size);
   await page.emulateMedia({ colorScheme: null });
 }

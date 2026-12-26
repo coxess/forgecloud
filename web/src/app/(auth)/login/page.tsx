@@ -11,7 +11,7 @@ export default async function LoginPage({ searchParams }: PageProps<'/login'>) {
   return (
     <Card>
       <CardHeader>
-        <CardTitle className="text-xl">
+        <CardTitle className="font-dot text-2xl font-extrabold">
           <h1>Sign in to ForgeCloud</h1>
         </CardTitle>
       </CardHeader>

@@ -114,7 +114,8 @@
 
 @layer components {
   .glass,
-  [data-slot='card'] {
+  [data-slot='card'],
+  [data-slot='table-container']:not([data-slot='card'] *) {
     background-color: var(--card);
     border: 1px solid var(--edge);
     box-shadow: 0 10px 30px -18px oklch(0 0 0 / 35%);
@@ -127,6 +128,12 @@
     border-radius: 1.5rem;
   }
 
+  /* A table outside a card gets its own panel, so rows do not sit on the dot grid. */
+  [data-slot='table-container']:not([data-slot='card'] *) {
+    border-radius: 1.5rem;
+    padding: 0.5rem 0.75rem;
+  }
+
   /* Usage bars read as a row of matrix cells. */
   [data-slot='progress'] {
     mask-image: repeating-linear-gradient(90deg, #000 0 6px, transparent 6px 9px);
@@ -135,7 +142,8 @@
 
 @media (prefers-reduced-transparency: reduce) {
   .glass,
-  [data-slot='card'] {
+  [data-slot='card'],
+  [data-slot='table-container']:not([data-slot='card'] *) {
     background-color: var(--popover);
     backdrop-filter: none;
   }
