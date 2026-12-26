@@ -50,6 +50,19 @@ function visit(ca: Buffer): Promise<string> {
 }
 const SERVED = '200 hello from version 1';
 
+// CI keeps these, so a visual change can be looked at in both themes and on a phone width.
+async function shoot(page: Page, name: string) {
+  const size = page.viewportSize();
+  for (const colorScheme of ['light', 'dark'] as const) {
+    await page.emulateMedia({ colorScheme });
+    await page.screenshot({ path: `screenshots/${name}-${colorScheme}.png` });
+  }
+  await page.setViewportSize({ width: 390, height: 844 });
+  await page.screenshot({ path: `screenshots/${name}-phone.png` });
+  if (size) await page.setViewportSize(size);
+  await page.emulateMedia({ colorScheme: null });
+}
+
 test('milestone M1 and the Phase 3 actions in the browser', async ({ page }) => {
   const problems: string[] = [];
   watch(page, problems);
@@ -66,6 +79,7 @@ test('milestone M1 and the Phase 3 actions in the browser', async ({ page }) => 
     await page.getByRole('button', { name: 'Create administrator' }).click();
     await page.getByRole('button', { name: 'Sign out' }).click();
     await expect(page).toHaveURL(/\/login/);
+    await shoot(page, 'login');
     await page.getByLabel('Email').fill(EMAIL);
     await page.getByLabel('Password').fill(PASSWORD);
     await page.getByRole('button', { name: 'Sign in' }).click();
@@ -98,6 +112,7 @@ test('milestone M1 and the Phase 3 actions in the browser', async ({ page }) => 
     await page.getByRole('link', { name: 'View server' }).click();
     await expect(status(page, 'Online')).toBeVisible();
     await expect(page.getByText(/^Sampled /)).toBeVisible({ timeout: 90_000 });
+    await shoot(page, 'server');
   });
 
   await test.step('4. the user connects a Git repository', async () => {
@@ -196,6 +211,7 @@ test('milestone M1 and the Phase 3 actions in the browser', async ({ page }) => 
     await page.reload();
     await expect(status(page, 'Running')).toBeVisible();
     await expect(page.getByRole('row', { name: /#1/ })).toContainText('Active');
+    await shoot(page, 'application');
   });
 
   let number = 1;
