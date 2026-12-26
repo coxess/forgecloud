@@ -1,55 +1,63 @@
 @import 'tailwindcss';
 @import 'tw-animate-css';
 
-/* shadcn/ui neutral theme. Dark mode follows the system preference, so no
-   inline theme script is needed under the nonce-based CSP. */
+/* Nothing-style dot matrix (monochrome, one red signal) on soft glass surfaces.
+   Theme follows the system, so no inline theme script is needed under the CSP. */
 :root {
   color-scheme: light dark;
-  --radius: 0.625rem;
-  --background: oklch(1 0 0);
-  --foreground: oklch(0.145 0 0);
-  --card: oklch(1 0 0);
-  --card-foreground: oklch(0.145 0 0);
+  --radius: 0.875rem;
+  --background: oklch(0.955 0.003 260);
+  --foreground: oklch(0.17 0 0);
+  --card: oklch(1 0 0 / 62%);
+  --card-foreground: oklch(0.17 0 0);
   --popover: oklch(1 0 0);
-  --popover-foreground: oklch(0.145 0 0);
-  --primary: oklch(0.205 0 0);
+  --popover-foreground: oklch(0.17 0 0);
+  --primary: oklch(0.17 0 0);
   --primary-foreground: oklch(0.985 0 0);
-  --secondary: oklch(0.97 0 0);
-  --secondary-foreground: oklch(0.205 0 0);
-  --muted: oklch(0.97 0 0);
-  --muted-foreground: oklch(0.51 0 0);
-  --accent: oklch(0.97 0 0);
-  --accent-foreground: oklch(0.205 0 0);
-  --destructive: oklch(0.53 0.22 27.325);
-  --border: oklch(0.922 0 0);
-  --input: oklch(0.922 0 0);
-  --ring: oklch(0.556 0 0);
-  --success: oklch(0.48 0.12 150);
-  --warning: oklch(0.5 0.11 65);
+  --secondary: oklch(0.91 0.003 260);
+  --secondary-foreground: oklch(0.17 0 0);
+  --muted: oklch(0.91 0.003 260);
+  --muted-foreground: oklch(0.46 0 0);
+  --accent: oklch(0.9 0.003 260);
+  --accent-foreground: oklch(0.17 0 0);
+  --destructive: oklch(0.52 0.21 27);
+  --border: oklch(0 0 0 / 10%);
+  --input: oklch(0 0 0 / 22%);
+  --ring: oklch(0.5 0 0);
+  --success: oklch(0.45 0.12 150);
+  --warning: oklch(0.48 0.11 65);
+  --signal: oklch(0.6 0.23 27);
+  --edge: oklch(1 0 0 / 75%);
+  --dot: oklch(0 0 0 / 11%);
+  --haze: oklch(0.75 0.02 260 / 45%);
 }
 
 @media (prefers-color-scheme: dark) {
   :root {
-    --background: oklch(0.145 0 0);
-    --foreground: oklch(0.985 0 0);
-    --card: oklch(0.205 0 0);
-    --card-foreground: oklch(0.985 0 0);
-    --popover: oklch(0.205 0 0);
-    --popover-foreground: oklch(0.985 0 0);
-    --primary: oklch(0.922 0 0);
-    --primary-foreground: oklch(0.205 0 0);
-    --secondary: oklch(0.269 0 0);
-    --secondary-foreground: oklch(0.985 0 0);
-    --muted: oklch(0.269 0 0);
-    --muted-foreground: oklch(0.708 0 0);
-    --accent: oklch(0.269 0 0);
-    --accent-foreground: oklch(0.985 0 0);
-    --destructive: oklch(0.704 0.191 22.216);
+    --background: oklch(0.11 0 0);
+    --foreground: oklch(0.97 0 0);
+    --card: oklch(1 0 0 / 6%);
+    --card-foreground: oklch(0.97 0 0);
+    --popover: oklch(0.2 0 0);
+    --popover-foreground: oklch(0.97 0 0);
+    --primary: oklch(0.95 0 0);
+    --primary-foreground: oklch(0.15 0 0);
+    --secondary: oklch(0.25 0 0);
+    --secondary-foreground: oklch(0.97 0 0);
+    --muted: oklch(0.25 0 0);
+    --muted-foreground: oklch(0.73 0 0);
+    --accent: oklch(1 0 0 / 10%);
+    --accent-foreground: oklch(0.97 0 0);
+    --destructive: oklch(0.7 0.19 22);
     --border: oklch(1 0 0 / 12%);
-    --input: oklch(1 0 0 / 18%);
-    --ring: oklch(0.708 0 0);
+    --input: oklch(1 0 0 / 24%);
+    --ring: oklch(0.72 0 0);
     --success: oklch(0.78 0.15 150);
     --warning: oklch(0.8 0.13 80);
+    --signal: oklch(0.65 0.23 27);
+    --edge: oklch(1 0 0 / 14%);
+    --dot: oklch(1 0 0 / 10%);
+    --haze: oklch(0.55 0.02 260 / 22%);
   }
 }
 
@@ -74,6 +82,8 @@
   --color-ring: var(--ring);
   --color-success: var(--success);
   --color-warning: var(--warning);
+  --color-signal: var(--signal);
+  --font-dot: var(--font-doto), ui-monospace, monospace;
   --radius-sm: calc(var(--radius) - 4px);
   --radius-md: calc(var(--radius) - 2px);
   --radius-lg: var(--radius);
@@ -87,10 +97,46 @@
 
   body {
     @apply bg-background text-foreground antialiased;
+    /* Dot grid plus two soft colour fields, so the glass has something to blur. */
+    background-image:
+      radial-gradient(var(--dot) 1px, transparent 1.5px),
+      radial-gradient(40rem 30rem at 90% -5%, color-mix(in oklch, var(--signal) 16%, transparent), transparent),
+      radial-gradient(45rem 35rem at 0% 100%, var(--haze), transparent);
+    background-size: 18px 18px, 100% 100%, 100% 100%;
+    background-attachment: fixed;
   }
 
   button:not(:disabled),
   [role='button']:not([aria-disabled='true']) {
     cursor: pointer;
+  }
+}
+
+@layer components {
+  .glass,
+  [data-slot='card'] {
+    background-color: var(--card);
+    border: 1px solid var(--edge);
+    box-shadow: 0 10px 30px -18px oklch(0 0 0 / 35%);
+    backdrop-filter: blur(18px) saturate(140%);
+  }
+}
+
+@layer utilities {
+  [data-slot='card'] {
+    border-radius: 1.5rem;
+  }
+
+  /* Usage bars read as a row of matrix cells. */
+  [data-slot='progress'] {
+    mask-image: repeating-linear-gradient(90deg, #000 0 6px, transparent 6px 9px);
+  }
+}
+
+@media (prefers-reduced-transparency: reduce) {
+  .glass,
+  [data-slot='card'] {
+    background-color: var(--popover);
+    backdrop-filter: none;
   }
 }

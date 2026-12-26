@@ -15,7 +15,7 @@ function Meter({ label, percent, detail }: { label: string; percent: number; det
         </CardTitle>
       </CardHeader>
       <CardContent className="grid gap-2">
-        <p className="text-2xl font-semibold tabular-nums">{formatPercent(percent)}</p>
+        <p className="font-dot text-5xl font-extrabold tabular-nums">{formatPercent(percent)}</p>
         <Progress value={percent} aria-label={`${label} usage`} />
         {detail ? <p className="text-sm text-muted-foreground">{detail}</p> : null}
         {percent >= HIGH_PERCENT ? (

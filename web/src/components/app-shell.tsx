@@ -26,9 +26,10 @@ export function AppShell({ children }: { children: ReactNode }) {
       >
         Skip to content
       </a>
-      <header className="border-b">
-        <div className="mx-auto flex max-w-6xl flex-wrap items-center gap-x-6 gap-y-2 px-4 py-3">
-          <Link href="/" className="font-semibold">
+      <header className="px-4 pt-3">
+        <div className="glass mx-auto flex max-w-6xl flex-wrap items-center gap-x-6 gap-y-2 rounded-3xl px-5 py-3">
+          <Link href="/" className="flex items-center gap-2 font-dot text-xl font-extrabold">
+            <span aria-hidden className="size-2.5 rounded-full bg-signal" />
             ForgeCloud
           </Link>
           <nav aria-label="Main">
@@ -44,7 +45,7 @@ export function AppShell({ children }: { children: ReactNode }) {
                     <Link
                       href={href}
                       aria-current={current ? 'page' : undefined}
-                      className="rounded-md px-3 py-1.5 text-sm text-muted-foreground hover:bg-accent hover:text-accent-foreground aria-[current=page]:bg-accent aria-[current=page]:font-medium aria-[current=page]:text-accent-foreground"
+                      className="rounded-full px-3 py-1.5 text-sm text-muted-foreground hover:bg-accent hover:text-accent-foreground aria-[current=page]:bg-primary aria-[current=page]:font-medium aria-[current=page]:text-primary-foreground"
                     >
                       {label}
                     </Link>
