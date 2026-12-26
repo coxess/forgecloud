@@ -318,8 +318,9 @@ func TestEnrollPromptsOnTheTerminal(t *testing.T) {
 	token := cp.AddToken("srv-1")
 	done := make(chan int)
 	go func() { done <- exit(t, a, enrollArgs(cp)...) }()
-	for _, line := range []string{"wrong\n", "  " + token + "  \n"} {
-		want := strings.Count(shown.String(), "Enrolment token:") + 1
+	for i, line := range []string{"wrong\n", "  " + token + "  \n"} {
+		// Not the current count plus one: the next prompt may already be there.
+		want := i + 1
 		deadline := time.Now().Add(within)
 		for strings.Count(shown.String(), "Enrolment token:") < want && time.Now().Before(deadline) {
 			time.Sleep(10 * time.Millisecond)
